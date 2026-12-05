@@ -3,7 +3,9 @@ import BOARD_HTML from './board.html';
 import ADMIN_HTML from './admin.html';
 import JSQR from './vendor/jsqr.min.js.txt'; // jsQR 1.4.0（Apache-2.0，見 vendor/jsqr.LICENSE.txt）
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
+// 獎品有沒有庫存：勾了「連動領獎內容」就看領獎內容池，否則看剩餘數量
+const IN_STOCK = '(CASE WHEN p.link_pool = 1 THEN EXISTS (SELECT 1 FROM rewards r WHERE r.campaign_id = p.campaign_id AND r.prize_name = p.name AND r.sent_at IS NULL) ELSE p.remaining > 0 END)';
 const TZ = 8 * 3600e3; // 台灣時間
 
 // ---------- 小工具 ----------
@@ -77,7 +79,7 @@ async function drawSerial(db, code) {
   if (!camp || !camp.active) return { error: '此活動已結束', cid };
 
   for (let attempt = 0; attempt < 6; attempt++) {
-    const { results: prizes } = await db.prepare('SELECT id, name, weight, color FROM prizes WHERE campaign_id = ? AND active = 1 AND remaining > 0 AND weight > 0 ORDER BY sort, id').bind(cid).all();
+    const { results: prizes } = await db.prepare(`SELECT p.id, p.name, p.weight, p.color FROM prizes p WHERE p.campaign_id = ? AND p.active = 1 AND p.weight > 0 AND ${IN_STOCK} ORDER BY p.sort, p.id`).bind(cid).all();
     // 加權抽獎：機率 = 權重 ÷ 目前還有庫存的獎品權重總和（某個獎品抽完，它的機率按比例分給其他獎品）
     let pick = null;
     const total = prizes.reduce((a, p) => a + (Number(p.weight) || 0), 0);
@@ -95,10 +97,10 @@ async function drawSerial(db, code) {
       res = await db.batch([
         db.prepare(`INSERT INTO draws (serial, prize_name, color, nonce, at, campaign_id)
           SELECT ?1, ?2, ?3, ?4, ?5, ?7 WHERE EXISTS (SELECT 1 FROM serials WHERE code = ?1 AND used = 0)
-            AND (?6 IS NULL OR EXISTS (SELECT 1 FROM prizes WHERE id = ?6 AND remaining > 0))`)
+            AND (?6 IS NULL OR EXISTS (SELECT 1 FROM prizes p WHERE p.id = ?6 AND ${IN_STOCK}))`)
           .bind(code, name, color, nonce, now, pick ? pick.id : null, cid),
         db.prepare(`UPDATE serials SET used = 1, used_at = ?3 WHERE code = ?1 AND used = 0 AND ${mine}`).bind(code, nonce, now),
-        db.prepare(`UPDATE prizes SET remaining = remaining - 1 WHERE id = ?3 AND remaining > 0 AND ${mine}`).bind(code, nonce, pick ? pick.id : null),
+        db.prepare(`UPDATE prizes SET remaining = remaining - 1 WHERE id = ?3 AND link_pool = 0 AND remaining > 0 AND ${mine}`).bind(code, nonce, pick ? pick.id : null),
         // 從這個活動的領獎內容池發出一筆（同一筆不會發給兩個人）
         db.prepare(`UPDATE rewards SET serial = ?1, sent_at = ?4
           WHERE id = (SELECT id FROM rewards WHERE campaign_id = ?5 AND prize_name = ?3 AND sent_at IS NULL ORDER BY id LIMIT 1) AND ${mine}`).bind(code, nonce, name, now, cid),
@@ -278,8 +280,8 @@ async function handleAdmin(request, env, url) {
     const id = r.meta.last_row_id;
     // 複製另一個活動的獎品設定（不含序號與領獎內容）
     if (body.copy_from) {
-      await db.prepare(`INSERT INTO prizes (name, weight, remaining, color, sort, active, campaign_id)
-        SELECT name, weight, remaining, color, sort, active, ? FROM prizes WHERE campaign_id = ?`).bind(id, Number(body.copy_from)).run();
+      await db.prepare(`INSERT INTO prizes (name, weight, remaining, color, sort, active, link_pool, campaign_id)
+        SELECT name, weight, remaining, color, sort, active, link_pool, ? FROM prizes WHERE campaign_id = ?`).bind(id, Number(body.copy_from)).run();
     }
     return json({ ok: true, id });
   }
@@ -311,6 +313,7 @@ async function handleAdmin(request, env, url) {
         FROM prizes p WHERE p.campaign_id = ? ORDER BY sort, id`).bind(cid),
     ]);
     c.theme = parseTheme(c.theme);
+    for (const p of prizes.results) p.left = p.link_pool ? p.pool_left : p.remaining; // 實際剩餘
     return json({ ok: true, campaign: c, serials: ser.results[0], draws: dr.results[0], prizes: prizes.results, dashboard: await dashboard(db, cid) });
   }
 
@@ -327,10 +330,10 @@ async function handleAdmin(request, env, url) {
     const keep = list.filter((p) => p.id).map((p) => Number(p.id));
     const stmts = [db.prepare('DELETE FROM prizes WHERE campaign_id = ? AND id NOT IN (SELECT value FROM json_each(?))').bind(cid, JSON.stringify(keep))];
     list.forEach((p, i) => {
-      const v = [String(p.name).trim(), Number(p.weight), Math.trunc(Number(p.remaining)), HEX.test(p.color || '') ? p.color : null, i, p.active === false ? 0 : 1];
+      const v = [String(p.name).trim(), Number(p.weight), Math.trunc(Number(p.remaining)), HEX.test(p.color || '') ? p.color : null, i, p.active === false ? 0 : 1, p.link_pool ? 1 : 0];
       stmts.push(p.id
-        ? db.prepare('UPDATE prizes SET name = ?, weight = ?, remaining = ?, color = ?, sort = ?, active = ? WHERE id = ? AND campaign_id = ?').bind(...v, Number(p.id), cid)
-        : db.prepare('INSERT INTO prizes (name, weight, remaining, color, sort, active, campaign_id) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(...v, cid));
+        ? db.prepare('UPDATE prizes SET name = ?, weight = ?, remaining = ?, color = ?, sort = ?, active = ?, link_pool = ? WHERE id = ? AND campaign_id = ?').bind(...v, Number(p.id), cid)
+        : db.prepare('INSERT INTO prizes (name, weight, remaining, color, sort, active, link_pool, campaign_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(...v, cid));
     });
     await db.batch(stmts);
     return json({ ok: true });
@@ -469,7 +472,7 @@ async function handleAdmin(request, env, url) {
     await db.batch([
       db.prepare('DELETE FROM draws WHERE id = ?').bind(Number(body.id)),
       db.prepare('UPDATE serials SET used = 0, used_at = NULL WHERE code = ?').bind(d.serial),
-      db.prepare('UPDATE prizes SET remaining = remaining + 1 WHERE id = (SELECT id FROM prizes WHERE campaign_id = ? AND name = ? ORDER BY id LIMIT 1)').bind(d.campaign_id, d.prize_name),
+      db.prepare('UPDATE prizes SET remaining = remaining + 1 WHERE link_pool = 0 AND id = (SELECT id FROM prizes WHERE campaign_id = ? AND name = ? ORDER BY id LIMIT 1)').bind(d.campaign_id, d.prize_name),
       db.prepare('UPDATE rewards SET serial = NULL, sent_at = NULL WHERE serial = ?').bind(d.serial),
     ]);
     return json({ ok: true });

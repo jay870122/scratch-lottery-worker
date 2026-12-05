@@ -54,6 +54,8 @@
   .t-ok{background:#ecfdf5;color:#047857}.t-used{background:#f1f5f9;color:#64748b}.t-warn{background:#fff7ed;color:#c2410c}
   .pz input{padding:5px 8px}.pz td{padding:5px 4px}
   .pz .nm{min-width:150px}.pz .w{width:100px}.pz .c{width:44px;padding:2px;height:34px}
+  .pz .lk{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);margin-top:3px;cursor:pointer;white-space:nowrap}.pz .lk input{width:auto}
+  .pz input:disabled{background:#f1f5f9;color:#64748b}
   .clip{max-width:380px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 18px;border-radius:999px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none;z-index:99}
   #toast.on{opacity:1}
@@ -246,11 +248,11 @@ async function loadHome() {
   const o = await overview();
   $('#sToday').textContent = o.draws.today; $('#sDraws').textContent = o.draws.total;
   $('#sSerial').textContent = o.serials.used + '／' + o.serials.total;
-  $('#sLeft').textContent = o.prizes.filter((p) => p.active).reduce((a, p) => a + p.remaining, 0);
+  $('#sLeft').textContent = o.prizes.filter((p) => p.active).reduce((a, p) => a + p.left, 0);
   $('#homePrizes').innerHTML = o.prizes.length ? '<table><thead><tr><th>獎品</th><th class="num">權重</th><th class="num">目前機率</th><th class="num">已抽出</th><th class="num">剩餘</th><th class="num">領獎內容（未發／全部）</th></tr></thead><tbody>' +
-    o.prizes.map((p, i, all) => `<tr><td><b style="color:${esc(p.color || 'inherit')}">${esc(p.name)}</b>${p.active ? '' : ' <span class="tag">停用</span>'}</td><td class="num">${+Number(p.weight).toFixed(6)}</td><td class="num">${pctText(pctOf(all)[i])}</td><td class="num">${p.won}</td><td class="num">${p.remaining}</td>
-      <td class="num">${p.pool_total ? `<span class="tag ${p.pool_left < p.remaining ? 't-warn' : 't-ok'}">${p.pool_left}／${p.pool_total}</span>` : '<span class="muted">不發內容</span>'}</td></tr>`).join('') + '</tbody></table>' +
-    (o.prizes.some((p) => p.pool_total && p.pool_left < p.remaining) ? '<p class="muted">🟠 橘色：領獎內容比剩餘獎品少，之後抽中的人會拿不到內容，請到「領獎內容」補上。</p>' : '') +
+    o.prizes.map((p, i, all) => `<tr><td><b style="color:${esc(p.color || 'inherit')}">${esc(p.name)}</b>${p.active ? '' : ' <span class="tag">停用</span>'}</td><td class="num">${+Number(p.weight).toFixed(6)}</td><td class="num">${pctText(pctOf(all)[i])}</td><td class="num">${p.won}</td><td class="num">${p.left}${p.link_pool ? ' <span class="tag" title="跟領獎內容連動">🔗</span>' : ''}</td>
+      <td class="num">${p.pool_total ? `<span class="tag ${!p.link_pool && p.pool_left < p.remaining ? 't-warn' : 't-ok'}">${p.pool_left}／${p.pool_total}</span>` : '<span class="muted">不發內容</span>'}</td></tr>`).join('') + '</tbody></table>' +
+    (o.prizes.some((p) => !p.link_pool && p.pool_total && p.pool_left < p.remaining) ? '<p class="muted">🟠 橘色：領獎內容比剩餘獎品少，之後抽中的人會拿不到內容，請到「領獎內容」補上。</p>' : '') +
     `<p class="muted">保底獎：<b>${esc(o.campaign.fallback || '未中獎')}</b>（所有獎品抽完時發出，可在「🎨 活動」修改）</p>`
     : '<p class="muted">還沒有獎品，請到「獎品」新增。</p>';
   const c = o.campaign;
@@ -264,31 +266,42 @@ function pzRow(p = {}) {
     <td><input class="nm" value="${esc(p.name || '')}" placeholder="例如：點數1點"></td>
     <td><input class="w" type="number" step="any" min="0" value="${p.weight != null ? +Number(p.weight).toFixed(6) : 1}" style="text-align:right"></td>
     <td class="num pct" style="white-space:nowrap;font-weight:700"></td>
-    <td><input class="w" type="number" step="1" min="0" value="${p.remaining ?? 0}" style="text-align:right"></td>
+    <td style="white-space:nowrap"><input class="w rem" type="number" step="1" min="0" value="${p.link_pool ? p.pool_left ?? 0 : p.remaining ?? 0}" data-own="${p.remaining ?? 0}" data-pool="${p.pool_left ?? 0}" style="text-align:right" ${p.link_pool ? 'disabled' : ''}>
+      <label class="lk" title="勾選後，剩餘數量＝這個獎品還沒發出的領獎內容筆數"><input type="checkbox" class="link" ${p.link_pool ? 'checked' : ''}>連動領獎內容</label></td>
     <td><input class="c" type="color" value="${esc(p.color || '#f97316')}" data-set="${p.color ? 1 : ''}"><button type="button" data-nocolor title="用預設顏色" style="padding:3px 7px">✕</button></td>
     <td class="hide-m muted">${p.pool_total != null ? (p.pool_total ? p.pool_left + '／' + p.pool_total : '不發內容') : ''}</td>
-    <td><input type="checkbox" ${p.active === 0 ? '' : 'checked'} style="width:auto"></td>
+    <td><input type="checkbox" class="act" ${p.active === 0 ? '' : 'checked'} style="width:auto"></td>
     <td><button type="button" class="danger" data-rm>刪除</button></td></tr>`;
 }
 function pzCollect() {
   return [...document.querySelectorAll('#pzRows tr')].map((tr) => {
-    const [nm, pr, rem, col, act] = tr.querySelectorAll('input');
-    return { id: tr.dataset.id ? Number(tr.dataset.id) : null, name: nm.value.trim(), weight: Number(pr.value) || 0, remaining: Number(rem.value) || 0, color: col.dataset.set ? col.value : null, active: act.checked };
+    const nm = tr.querySelector('.nm'), pr = tr.querySelector('input.w:not(.rem)'), rem = tr.querySelector('.rem'), lk = tr.querySelector('.link');
+    const col = tr.querySelector('input[type=color]'), act = tr.querySelector('.act');
+    return { id: tr.dataset.id ? Number(tr.dataset.id) : null, name: nm.value.trim(), weight: Number(pr.value) || 0, link_pool: lk.checked,
+      remaining: lk.checked ? Number(rem.dataset.own) || 0 : Number(rem.value) || 0, left: Number(rem.value) || 0, color: col.dataset.set ? col.value : null, active: act.checked };
   });
 }
 // 目前機率：只算「啟用、有庫存、權重 > 0」的獎品
-const pctOf = (list) => { const live = (p) => p.active && p.remaining > 0 && p.weight > 0, tot = list.filter(live).reduce((a, p) => a + p.weight, 0); return list.map((p) => (live(p) && tot ? (p.weight / tot) * 100 : 0)); };
+const pctOf = (list) => { const live = (p) => p.active && p.left > 0 && p.weight > 0, tot = list.filter(live).reduce((a, p) => a + p.weight, 0); return list.map((p) => (live(p) && tot ? (p.weight / tot) * 100 : 0)); };
 const pctText = (v) => (v === 0 ? '—' : v < 0.01 ? '<0.01%' : v.toFixed(v < 1 ? 3 : 2).replace(/\.?0+$/, '') + '%');
 function pzSum() {
   const list = pzCollect(), pct = pctOf(list);
   document.querySelectorAll('#pzRows tr').forEach((tr, i) => { const td = tr.querySelector('.pct'); td.textContent = pctText(pct[i]); td.style.color = pct[i] ? '' : 'var(--muted)'; td.title = pct[i] ? '' : '停用、沒有庫存或權重為 0，不會抽到'; });
-  const tot = list.filter((p) => p.active && p.remaining > 0).reduce((a, p) => a + p.weight, 0);
+  const tot = list.filter((p) => p.active && p.left > 0).reduce((a, p) => a + p.weight, 0);
   const t = $('#pzSum'); t.textContent = '權重合計 ' + +tot.toFixed(6);
   t.className = 'tag ' + (tot > 0 ? 't-ok' : 't-warn'); t.title = tot > 0 ? '' : '沒有可抽的獎品，所有人都會拿到保底獎';
 }
 async function loadPrizes() { const o = await overview(); $('#pzRows').innerHTML = o.prizes.map(pzRow).join(''); pzSum(); }
 $('#pzAdd').onclick = () => { $('#pzRows').insertAdjacentHTML('beforeend', pzRow()); pzSum(); };
-$('#pzRows').addEventListener('input', (e) => { if (e.target.type === 'color') e.target.dataset.set = '1'; pzSum(); });
+$('#pzRows').addEventListener('input', (e) => { if (e.target.type === 'color') e.target.dataset.set = '1'; if (e.target.classList.contains('rem')) e.target.dataset.own = e.target.value; pzSum(); });
+// 勾「連動領獎內容」：剩餘改顯示領獎內容未發數量（不能手改）
+$('#pzRows').addEventListener('change', (e) => {
+  if (!e.target.classList.contains('link')) return;
+  const rem = e.target.closest('td').querySelector('.rem');
+  rem.disabled = e.target.checked; rem.value = e.target.checked ? rem.dataset.pool : rem.dataset.own;
+  if (e.target.checked && rem.dataset.pool === '0') toast('這個獎品目前沒有領獎內容，請到「領獎內容」加入（名稱要一樣）');
+  pzSum();
+});
 $('#pzRows').addEventListener('click', (e) => {
   const tr = e.target.closest('tr'); if (!tr) return;
   if (e.target.dataset.rm !== undefined) { if (confirm('刪除這個獎品？（已抽出的紀錄不受影響）')) tr.remove(); pzSum(); }
