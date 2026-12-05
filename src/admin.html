@@ -115,8 +115,20 @@
       <p class="muted">會加到目前選取的活動。產生後可下載 CSV（含刮刮樂網址），拿去做 QR Code。</p>
     </div>
     <div class="card">
+      <div class="row"><h2 style="margin:0">🖨️ 列印刮刮卡</h2><span class="muted">熱感出單機（TP805 等 80mm／58mm）</span><span class="grow"></span><button id="prSetup">版面設定</button></div>
+      <div class="row" style="margin-top:12px"><span>產生</span><input id="prCount" type="number" min="1" max="300" value="10" style="width:90px"><span>張新序號並列印，備註</span><input id="prNote" class="grow" maxlength="60" placeholder="選填，例如：門市發放" list="noteList"><button class="pri" id="prNew">🖨️ 產生並列印</button></div>
+      <div class="row" style="margin-top:8px"><span>或補印</span><input id="prLimit" type="number" min="1" max="300" value="10" style="width:90px"><span>張「還沒列印、還沒使用」的序號（依上面備註篩選）</span><span class="grow"></span><button id="prOld">🖨️ 列印</button></div>
+      <details style="margin-top:10px"><summary class="muted" style="cursor:pointer">如何設定成按了就直接出紙（不跳列印視窗）</summary>
+        <ol class="muted" style="margin:8px 0 0;line-height:1.8">
+          <li>Windows「設定 → 印表機」把 <b>TP805</b> 設為<b>預設印表機</b>；在印表機「列印喜好設定」把紙張設成 80mm（或 58mm）、切紙選「每頁切紙／Page End」。</li>
+          <li>對 Chrome 捷徑按右鍵 →「內容」，在「目標」最後加上一個空格和 <span class="code">--kiosk-printing</span>，例如：<br><span class="code">"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk-printing</span></li>
+          <li>把 Chrome 全部關掉，用這個捷徑重新打開後台。之後按「列印」就會直接從 TP805 出紙，一張一張切好。</li>
+          <li>沒設定也能用：會跳出列印視窗，選 TP805、邊界選「無」再按列印即可。</li>
+        </ol></details>
+    </div>
+    <div class="card">
       <h2>序號列表 <span class="muted" id="serTotal"></span></h2>
-      <div class="row"><input id="serQ" class="grow" placeholder="搜尋序號或備註"><select id="serNote" style="width:auto"></select><select id="serStatus" style="width:auto"><option value="">全部</option><option value="unused">未使用</option><option value="used">已使用</option></select>
+      <div class="row"><input id="serQ" class="grow" placeholder="搜尋序號或備註"><select id="serNote" style="width:auto"></select><select id="serStatus" style="width:auto"><option value="">全部</option><option value="unused">未使用</option><option value="used">已使用</option><option value="unprinted">未列印</option></select>
         <button id="serExport">下載 CSV</button><button id="serNoteAll">✏️ 修改列表備註</button><button class="danger" id="serDel">刪除列表中「未使用」的序號</button></div>
       <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>序號</th><th>狀態</th><th>抽中</th><th>備註</th><th class="hide-m">使用時間</th></tr></thead><tbody id="serRows"></tbody></table></div>
       <div class="row" style="margin-top:8px"><button id="serMore" hidden>載入更多</button></div>
@@ -173,6 +185,17 @@
           <div class="presets" id="presets"></div>
           <label>保底獎（所有獎品抽完時發這個）</label><input id="ceFallback" maxlength="40" placeholder="未中獎">
           <div id="ceCopyWrap"><label>獎品設定</label><select id="ceCopy"><option value="">從空白開始</option></select></div>
+          <h3 style="margin:22px 0 4px;font-size:15px">🖨️ 列印版面（熱感出單機）</h3>
+          <label>QR 碼上方文字（每行一行，可空行）</label><textarea id="prHeader" style="font-family:inherit;font-size:15px;min-height:110px" placeholder="曼鯊鯊餐坊&#10;開學季&#10;刮刮卡&#10;&#10;立即掃描！&#10;立即刮！&#10;(一次性QR碼)"></textarea>
+          <label>QR 碼下方文字</label><textarea id="prFooter" style="font-family:inherit;font-size:15px;min-height:110px" placeholder="大獎：&#10;主餐1元/保溫瓶&#10;掃描有效期限：&#10;2026/09/18"></textarea>
+          <div class="row" style="margin-top:8px">
+            <span>紙寬</span><select id="prWidth" style="width:auto"><option value="80">80mm</option><option value="58">58mm</option></select>
+            <span>QR</span><select id="prQr" style="width:auto"><option value="S">小</option><option value="M">中</option><option value="L">大</option></select>
+            <span>上方字</span><select id="prHs" style="width:auto"><option value="S">小</option><option value="M">中</option><option value="L">大</option></select>
+            <span>下方字</span><select id="prFs" style="width:auto"><option value="S">小</option><option value="M">中</option><option value="L">大</option></select>
+            <label style="display:flex;align-items:center;gap:6px;margin:0;color:#1f2937;font-weight:400"><input type="checkbox" id="prCode" style="width:auto">QR 下方印序號</label>
+            <button type="button" id="prPreview">👀 預覽列印版面</button>
+          </div>
           <label>結束時間（台灣時間，留空＝不限；時間到後未使用的序號不能再刮，已刮過的仍可查看結果）</label>
           <div class="row"><input type="datetime-local" id="ceEnd" style="width:auto"><button type="button" id="ceEndClear" style="padding:5px 10px">清除</button></div>
           <label style="display:flex;align-items:center;gap:8px;color:#1f2937"><input type="checkbox" id="ceActive" style="width:auto"> 啟用（停用後此活動的序號不能再抽）</label>
@@ -330,7 +353,7 @@ async function loadSerials(reset) {
     $('#serNote').value = [...$('#serNote').options].some((o) => o.value === cur) ? cur : '*';
     $('#noteList').innerHTML = r.notes.filter((n) => n.note).map((n) => `<option value="${esc(n.note)}">`).join('');
   }
-  const html = r.serials.map((s) => `<tr data-code="${esc(s.code)}"><td class="code">${esc(s.code)}</td><td>${s.used ? '<span class="tag t-used">已使用</span>' : '<span class="tag t-ok">未使用</span>'}</td><td>${esc(s.prize || '')}</td>
+  const html = r.serials.map((s) => `<tr data-code="${esc(s.code)}"><td class="code">${esc(s.code)}</td><td>${s.used ? '<span class="tag t-used">已使用</span>' : '<span class="tag t-ok">未使用</span>'}${s.printed_at ? ` <span class="tag" title="列印於 ${fmt(s.printed_at)}">🖨️</span>` : ''}${s.used ? '' : ` <button class="ne" data-print="1" title="列印這張">🖨️</button>`}</td><td>${esc(s.prize || '')}</td>
     <td><span class="note">${esc(s.note || '')}</span> <button class="ne" data-note="${esc(s.note || '')}" title="修改備註">✏️</button></td><td class="hide-m muted">${fmt(s.used_at)}</td></tr>`).join('');
   if (reset) $('#serRows').innerHTML = html || '<tr><td class="muted" colspan="5">沒有符合的序號</td></tr>'; else $('#serRows').insertAdjacentHTML('beforeend', html);
   serOff += r.serials.length; $('#serTotal').textContent = '共 ' + r.total + ' 組'; $('#serMore').hidden = serOff >= r.total;
@@ -345,6 +368,7 @@ let serT; $('#serQ').oninput = () => { clearTimeout(serT); serT = setTimeout(() 
 $('#serStatus').onchange = $('#serNote').onchange = () => loadSerials(true);
 $('#serRows').onclick = async (e) => {
   const b = e.target.closest('.ne'); if (!b) return;
+  if (b.dataset.print) return openPrint({ codes: b.closest('tr').dataset.code, auto: 1 });
   const code = b.closest('tr').dataset.code;
   const v = prompt('序號 ' + code + ' 的備註（留空＝清除）', b.dataset.note);
   if (v === null) return;
@@ -368,6 +392,31 @@ $('#genBtn').onclick = async () => {
     if (confirm('已產生 ' + r.added + ' 組序號，要下載這批的 CSV 嗎？')) location.href = adminUrl('/admin/api/serials/export', { since: r.since });
   } catch (err) { toast(err.message); } finally { b.disabled = false; }
 };
+// ----- 列印 -----
+function openPrint(params, win) {
+  const u = adminUrl('/admin/print', params);
+  if (win) win.location = u; else win = window.open(u, '_blank', 'width=420,height=760');
+  if (!win) toast('瀏覽器擋住了彈出視窗，請允許此網站開新視窗');
+  return win;
+}
+window.addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.type === 'printed' && tab === 'serials') loadSerials(true); });
+$('#prNew').onclick = async () => {
+  const n = Number($('#prCount').value);
+  if (!(n >= 1 && n <= 300)) return toast('一次 1～300 張');
+  const win = window.open('about:blank', '_blank', 'width=420,height=760'); // 先開視窗，避免被擋
+  const b = $('#prNew'); b.disabled = true;
+  try {
+    const r = await post('/admin/api/serials/generate', { count: n, prefix: $('#genPrefix').value || 'LINE', note: $('#prNote').value });
+    openPrint({ since: r.since, auto: 1 }, win); toast('已產生 ' + r.added + ' 張，送出列印'); await loadSerials(true);
+  } catch (err) { if (win) win.close(); toast(err.message); } finally { b.disabled = false; }
+};
+$('#prOld').onclick = () => {
+  const p = { unprinted: 1, limit: $('#prLimit').value, auto: 1 };
+  if ($('#serNote').value !== '*' && $('#serNote').options.length) p.note = $('#serNote').value;
+  openPrint(p);
+};
+$('#prSetup').onclick = () => { openCampaign(CID); setTimeout(() => $('#prHeader').scrollIntoView({ behavior: 'smooth', block: 'center' }), 300); };
+
 $('#serDel').onclick = async () => {
   const codes = [...document.querySelectorAll('#serRows tr')].filter((tr) => tr.querySelector('.t-ok')).map((tr) => tr.querySelector('.code').textContent);
   if (!codes.length) return toast('列表中沒有未使用的序號');
@@ -442,6 +491,9 @@ const fromLocalInput = (v) => (v ? new Date(v + ':00+08:00').getTime() : null);
 const fmtShort = (ms) => toLocalInput(ms).replace('T', ' ').replace(/-/g, '/');
 const statusTag = (c) => !c.active ? '<span class="tag">已停用</span>' : c.end_at && Date.now() >= c.end_at ? '<span class="tag t-used">已結束</span>' : '<span class="tag t-ok">進行中</span>';
 $('#ceEndClear').onclick = () => { $('#ceEnd').value = ''; };
+function setPrintCfg(p) { $('#prHeader').value = p.header || ''; $('#prFooter').value = p.footer || ''; $('#prWidth').value = String(p.width || 80); $('#prQr').value = p.qr || 'M'; $('#prHs').value = p.headerSize || 'L'; $('#prFs').value = p.footerSize || 'M'; $('#prCode').checked = p.showCode !== false; }
+function getPrintCfg() { return { header: $('#prHeader').value, footer: $('#prFooter').value, width: Number($('#prWidth').value), qr: $('#prQr').value, headerSize: $('#prHs').value, footerSize: $('#prFs').value, showCode: $('#prCode').checked }; }
+$('#prPreview').onclick = () => { const cid = editId || CID || DEFAULT_ID; window.open('/admin/print?' + new URLSearchParams({ cid, demo: 1, cfg: JSON.stringify(getPrintCfg()) }), '_blank', 'width=420,height=760'); };
 const COLOR_IDS = { main: '#cMain', accent: '#cAccent', bg1: '#cBg1', bg2: '#cBg2', scratch: '#cScratch' };
 function setColors(t) { for (const [k, id] of Object.entries(COLOR_IDS)) $(id).value = t[k]; }
 function getColors() { return Object.fromEntries(Object.entries(COLOR_IDS).map(([k, id]) => [k, $(id).value])); }
@@ -485,6 +537,7 @@ function openCampaign(id) {
   $('#ceScratch').value = c?.scratch_text || ''; $('#ceHint').value = c?.hint_text || ''; $('#ceFallback').value = c?.fallback || '未中獎';
   $('#ceActive').checked = c ? !!c.active : true;
   $('#ceEnd').value = c?.end_at ? toLocalInput(c.end_at) : '';
+  setPrintCfg(c?.print_cfg || { header: '曼鯊鯊餐坊\n刮刮卡\n\n立即掃描！\n立即刮！\n(一次性QR碼)', footer: '', width: 80, qr: 'M', headerSize: 'L', footerSize: 'M', showCode: true });
   setColors(c?.theme || PRESETS[1][1]);
   $('#ceCopyWrap').hidden = !!c;
   $('#ceCopy').innerHTML = '<option value="">從空白開始</option>' + CAMPS.map((x) => `<option value="${x.id}">複製「${esc(x.name)}」的獎品</option>`).join('');
@@ -506,7 +559,7 @@ $('#ceSave').onclick = async () => {
   $('#ceErr').textContent = '';
   try {
     const r = await api('/admin/api/campaigns', { method: 'POST', body: JSON.stringify({ id: editId, name: $('#ceName').value, title: $('#ceTitleIn').value, notice: $('#ceNotice').value,
-      scratch_text: $('#ceScratch').value, hint_text: $('#ceHint').value, fallback: $('#ceFallback').value, theme: getColors(), active: $('#ceActive').checked, end_at: fromLocalInput($('#ceEnd').value),
+      scratch_text: $('#ceScratch').value, hint_text: $('#ceHint').value, fallback: $('#ceFallback').value, theme: getColors(), active: $('#ceActive').checked, end_at: fromLocalInput($('#ceEnd').value), print_cfg: getPrintCfg(),
       copy_from: editId ? null : $('#ceCopy').value || null }) });
     toast(editId ? '已儲存' : '已建立活動'); if (!editId) { CID = r.id; localStorage.setItem('scratch_cid', CID); }
     await loadCampList(); await overview(); loadCampaigns();

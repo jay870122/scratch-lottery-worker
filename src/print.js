@@ -1,0 +1,93 @@
+import qrcode from './vendor/qrcode.mjs'; // qrcode-generator（MIT）
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+export const DEFAULT_PRINT = {
+  header: '曼鯊鯊餐坊\n刮刮卡\n\n立即掃描！\n立即刮！\n(一次性QR碼)',
+  footer: '',
+  width: 80,      // 紙寬 mm：80 或 58
+  qr: 'M',        // QR 大小：S / M / L
+  showCode: true, // QR 下方印序號
+  headerSize: 'L',
+  footerSize: 'M',
+};
+
+export function cleanPrint(p) {
+  const o = { ...DEFAULT_PRINT };
+  if (typeof p?.header === 'string') o.header = p.header.slice(0, 400);
+  if (typeof p?.footer === 'string') o.footer = p.footer.slice(0, 400);
+  if ([80, 58].includes(Number(p?.width))) o.width = Number(p.width);
+  if (['S', 'M', 'L'].includes(p?.qr)) o.qr = p.qr;
+  if (typeof p?.showCode === 'boolean') o.showCode = p.showCode;
+  if (['S', 'M', 'L'].includes(p?.headerSize)) o.headerSize = p.headerSize;
+  if (['S', 'M', 'L'].includes(p?.footerSize)) o.footerSize = p.footerSize;
+  return o;
+}
+export function parsePrint(s) { try { return cleanPrint(JSON.parse(s || '{}')); } catch { return { ...DEFAULT_PRINT }; } }
+
+function qrSvg(text) {
+  const qr = qrcode(0, 'M');
+  qr.addData(text);
+  qr.make();
+  return qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true }).replace('<svg ', '<svg shape-rendering="crispEdges" ');
+}
+
+/**
+ * 熱感印表機票券頁（80mm／58mm）。每張一頁，印表機驅動設定「每頁切紙」即可一張一張切。
+ * opts.autoPrint：開啟後自動列印；印完回報已列印並關閉視窗
+ */
+export function printPage({ campaign, cfg, tickets, playUrl, autoPrint, demo }) {
+  const w = cfg.width, inner = w === 58 ? 48 : 72;
+  const qrMm = { S: 0.48, M: 0.62, L: 0.78 }[cfg.qr] * inner;
+  const hSize = { S: 0.075, M: 0.09, L: 0.105 }[cfg.headerSize] * inner;
+  const fSize = { S: 0.055, M: 0.068, L: 0.082 }[cfg.footerSize] * inner;
+  const sep = playUrl.includes('?') ? '&' : '?';
+  const cards = tickets.map((code) => `<section class="t">
+    ${cfg.header.trim() ? `<div class="h">${esc(cfg.header)}</div>` : ''}
+    <div class="qr">${qrSvg(playUrl + sep + 'code=' + encodeURIComponent(code))}</div>
+    ${cfg.showCode ? `<div class="code">${esc(code)}</div>` : ''}
+    ${cfg.footer.trim() ? `<div class="f">${esc(cfg.footer)}</div>` : ''}
+  </section>`).join('');
+  return `<!DOCTYPE html><html lang="zh-TW"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>列印刮刮卡｜${esc(campaign.name)}</title>
+<style id="pageSize">@page { size: ${w}mm 150mm; margin: 0; }</style>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;background:#fff;color:#000;font-family:"Microsoft JhengHei","微軟正黑體","PingFang TC","Noto Sans TC",sans-serif}
+  .t{width:${w}mm;padding:3mm ${(w - inner) / 2}mm 5mm;text-align:center;break-after:page;page-break-after:always;overflow:hidden}
+  .t:last-child{break-after:auto;page-break-after:auto}
+  .h{font-size:${hSize.toFixed(2)}mm;font-weight:900;line-height:1.18;white-space:pre-line}
+  .qr svg{width:${qrMm.toFixed(1)}mm;height:${qrMm.toFixed(1)}mm;display:block;margin:2.5mm auto 1mm}
+  .code{font-family:Consolas,"Courier New",monospace;font-size:${(inner * 0.045).toFixed(2)}mm;letter-spacing:.2mm;margin-bottom:1.5mm}
+  .f{font-size:${fSize.toFixed(2)}mm;font-weight:800;line-height:1.2;white-space:pre-line;margin-top:1mm}
+  .bar{position:sticky;top:0;background:#111827;color:#fff;padding:10px 14px;font:14px system-ui,sans-serif;display:flex;gap:10px;align-items:center;flex-wrap:wrap;z-index:2}
+  .bar button{font:inherit;padding:6px 14px;border-radius:8px;border:0;cursor:pointer;background:#16a34a;color:#fff;font-weight:700}
+  .bar button.g{background:#374151}
+  .wrap{padding:16px;display:flex;flex-wrap:wrap;gap:14px;justify-content:center;align-items:flex-start;background:#e5e7eb;min-height:100vh}
+  .wrap .t{background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+  @media print{.bar{display:none}.wrap{padding:0;display:block;background:none;min-height:0}.wrap .t{box-shadow:none}}
+</style></head><body>
+<div class="bar"><span id="msg">${demo ? '版面預覽（範例序號，不會記錄）' : `共 ${tickets.length} 張・${esc(campaign.name)}`}</span>
+  <span style="flex:1"></span><button id="go">🖨️ 列印</button><button class="g" onclick="window.close()">關閉</button></div>
+<div class="wrap">${cards || '<p style="font:16px system-ui">沒有要列印的序號</p>'}</div>
+<script>
+(function(){
+  var codes=${JSON.stringify(demo ? [] : tickets)}, cid=${Number(campaign.id)}, marked=false;
+  // 依票券實際高度設定紙張長度，讓每張印完就切紙、不會多吐白紙
+  function fit(){
+    var h=0;document.querySelectorAll('.t').forEach(function(t){h=Math.max(h,t.getBoundingClientRect().height);});
+    var mm=Math.ceil(h*25.4/96)+2;
+    document.getElementById('pageSize').textContent='@page { size: ${w}mm '+mm+'mm; margin: 0; }';
+  }
+  function mark(){
+    if(marked||!codes.length)return;marked=true;
+    fetch('/admin/api/serials/printed?cid='+cid,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({codes:codes})})
+      .then(function(){document.getElementById('msg').textContent='已送出列印 '+codes.length+' 張';if(window.opener)try{window.opener.postMessage({type:'printed'},location.origin);}catch(e){}})
+      .catch(function(){});
+  }
+  window.addEventListener('afterprint',function(){mark();${autoPrint ? 'setTimeout(function(){window.close();},400);' : ''}});
+  document.getElementById('go').onclick=function(){fit();window.print();};
+  window.addEventListener('load',function(){fit();${autoPrint && tickets.length ? 'setTimeout(function(){window.print();},250);' : ''}});
+})();
+</script></body></html>`;
+}

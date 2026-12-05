@@ -1,9 +1,10 @@
 import PLAY_HTML from './play.html';
 import BOARD_HTML from './board.html';
 import ADMIN_HTML from './admin.html';
+import { printPage, cleanPrint, parsePrint } from './print.js';
 import JSQR from './vendor/jsqr.min.js.txt'; // jsQR 1.4.0（Apache-2.0，見 vendor/jsqr.LICENSE.txt）
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const cleanNote = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
 // 獎品有沒有庫存：勾了「連動領獎內容」就看領獎內容池，否則看剩餘數量
 const IN_STOCK = '(CASE WHEN p.link_pool = 1 THEN EXISTS (SELECT 1 FROM rewards r WHERE r.campaign_id = p.campaign_id AND r.prize_name = p.name AND r.sent_at IS NULL) ELSE p.remaining > 0 END)';
@@ -259,6 +260,28 @@ async function handleAdmin(request, env, url) {
     return c;
   };
 
+  // ----- 熱感印表機列印頁 -----
+  if (path === '/admin/print') {
+    const c = await needCampaign();
+    const playUrl = env.PLAY_URL || url.origin + '/';
+    let cfg = parsePrint(c.print_cfg);
+    if (q('cfg')) { try { cfg = cleanPrint(JSON.parse(q('cfg'))); } catch {} } // 後台預覽尚未儲存的設定
+    const demo = q('demo') === '1';
+    let tickets = [];
+    if (demo) tickets = ['LINEDEMO0001'];
+    else {
+      const where = ['campaign_id = ?', 'used = 0'], args = [cid];
+      if (q('codes')) { const list = q('codes').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 300); where.push(`code IN (SELECT value FROM json_each(?))`); args.push(JSON.stringify(list)); }
+      if (q('since')) { where.push('created_at = ?'); args.push(Number(q('since'))); }
+      if (url.searchParams.has('note')) { if (q('note')) { where.push('note = ?'); args.push(q('note')); } else where.push('note IS NULL'); }
+      if (q('unprinted') === '1') where.push('printed_at IS NULL');
+      const limit = Math.min(300, Math.max(1, Number(q('limit')) || 300));
+      const { results } = await db.prepare(`SELECT code FROM serials WHERE ${where.join(' AND ')} ORDER BY created_at, code LIMIT ?`).bind(...args, limit).all();
+      tickets = results.map((r) => r.code);
+    }
+    return html(printPage({ campaign: c, cfg, tickets, playUrl, autoPrint: q('auto') === '1', demo }), { 'Cache-Control': 'no-store' });
+  }
+
   // ----- 活動 -----
   if (path === '/admin/api/campaigns' && method === 'GET') {
     const start = dayStart(Date.now());
@@ -268,7 +291,7 @@ async function handleAdmin(request, env, url) {
         (SELECT COUNT(*) FROM draws d WHERE d.campaign_id = c.id) AS draw_total,
         (SELECT COUNT(*) FROM draws d WHERE d.campaign_id = c.id AND d.at >= ?) AS draw_today
       FROM campaigns c ORDER BY c.active DESC, c.created_at DESC`).bind(start).all();
-    for (const c of results) c.theme = parseTheme(c.theme);
+    for (const c of results) { c.theme = parseTheme(c.theme); c.print_cfg = parsePrint(c.print_cfg); }
     return json({ ok: true, version: VERSION, campaigns: results, defaultId: await defaultCampaignId(db) });
   }
   if (path === '/admin/api/campaigns' && method === 'POST') {
@@ -280,10 +303,12 @@ async function handleAdmin(request, env, url) {
     if (body.id) {
       const r = await db.prepare('UPDATE campaigns SET name = ?, title = ?, notice = ?, fallback = ?, scratch_text = ?, hint_text = ?, theme = ?, active = ?, end_at = ? WHERE id = ?').bind(...v, Number(body.id)).run();
       if (!r.meta.changes) return json({ ok: false, error: '找不到活動' }, 404);
+      if (body.print_cfg) await db.prepare('UPDATE campaigns SET print_cfg = ? WHERE id = ?').bind(JSON.stringify(cleanPrint(body.print_cfg)), Number(body.id)).run();
       return json({ ok: true, id: Number(body.id) });
     }
     const r = await db.prepare('INSERT INTO campaigns (name, title, notice, fallback, scratch_text, hint_text, theme, active, end_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(...v, Date.now()).run();
     const id = r.meta.last_row_id;
+    if (body.print_cfg) await db.prepare('UPDATE campaigns SET print_cfg = ? WHERE id = ?').bind(JSON.stringify(cleanPrint(body.print_cfg)), id).run();
     // 複製另一個活動的獎品設定（不含序號與領獎內容）
     if (body.copy_from) {
       await db.prepare(`INSERT INTO prizes (name, weight, remaining, color, sort, active, link_pool, campaign_id)
@@ -353,8 +378,9 @@ async function handleAdmin(request, env, url) {
     if (q('status') === 'used') where.push('s.used = 1');
     if (q('status') === 'unused') where.push('s.used = 0');
     if (url.searchParams.has('note')) { if (q('note')) { where.push('s.note = ?'); args.push(q('note')); } else where.push('s.note IS NULL'); }
+    if (q('status') === 'unprinted') where.push('s.printed_at IS NULL AND s.used = 0');
     const w = 'WHERE ' + where.join(' AND ');
-    const { results } = await db.prepare(`SELECT s.code, s.used, s.used_at, s.note, (SELECT prize_name FROM draws WHERE serial = s.code) AS prize
+    const { results } = await db.prepare(`SELECT s.code, s.used, s.used_at, s.note, s.printed_at, (SELECT prize_name FROM draws WHERE serial = s.code) AS prize
       FROM serials s ${w} ORDER BY s.created_at DESC, s.code LIMIT 300 OFFSET ?`).bind(...args, Number(q('offset')) || 0).all();
     const total = await db.prepare(`SELECT COUNT(*) AS n FROM serials s ${w}`).bind(...args).first();
     const notes = await db.prepare('SELECT note, COUNT(*) AS n, SUM(used) AS used FROM serials WHERE campaign_id = ? GROUP BY note ORDER BY note IS NULL, MAX(created_at) DESC').bind(cid).all();
@@ -385,6 +411,12 @@ async function handleAdmin(request, env, url) {
     const stmts = [...codes].map((c) => db.prepare('INSERT OR IGNORE INTO serials (code, used, campaign_id, note, created_at) VALUES (?, 0, ?, ?, ?)').bind(c, cid, note, now));
     const added = await runChunks(db, stmts);
     return json({ ok: true, added, since: now });
+  }
+  if (path === '/admin/api/serials/printed' && method === 'POST') {
+    await needCampaign();
+    const codes = (Array.isArray(body.codes) ? body.codes : []).map(String).slice(0, 1000), now = Date.now();
+    const stmts = codes.map((c) => db.prepare('UPDATE serials SET printed_at = ? WHERE code = ? AND campaign_id = ?').bind(now, c, cid));
+    return json({ ok: true, updated: await runChunks(db, stmts) });
   }
   if (path === '/admin/api/serials/note' && method === 'POST') {
     await needCampaign();
