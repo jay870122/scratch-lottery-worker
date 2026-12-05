@@ -118,7 +118,8 @@
       <div class="row"><h2 style="margin:0">🖨️ 列印刮刮卡</h2><span class="muted">熱感出單機（TP805 等 80／58／48mm）</span><span class="grow"></span><button id="prSetup">版面設定</button></div>
       <div class="row" style="margin-top:12px"><span>產生</span><input id="prCount" type="number" min="1" max="300" value="10" style="width:90px"><span>張新序號並列印，備註</span><input id="prNote" class="grow" maxlength="60" placeholder="選填，例如：門市發放" list="noteList"><button class="pri" id="prNew">🖨️ 產生並列印</button></div>
       <div class="row" style="margin-top:8px"><span>或補印</span><input id="prLimit" type="number" min="1" max="300" value="10" style="width:90px"><span>張「還沒列印、還沒使用」的序號（依上面備註篩選）</span><span class="grow"></span><button id="prOld">🖨️ 列印</button></div>
-      <details style="margin-top:10px"><summary class="muted" style="cursor:pointer">如何設定成按了就直接出紙（不跳列印視窗）</summary>
+      <div class="row" style="margin-top:10px"><a class="btn" href="/admin/print-setup.bat">⬇️ 下載一鍵設定（Windows）</a><span class="muted">下載後點兩下執行：自動把熱感印表機設為預設、在桌面建立「刮刮樂列印」捷徑（按列印直接出紙），最後打開紙張設定讓你選紙寬。</span></div>
+      <details style="margin-top:10px"><summary class="muted" style="cursor:pointer">手動設定方式（不想用一鍵設定時）</summary>
         <ol class="muted" style="margin:8px 0 0;line-height:1.8">
           <li>Windows「設定 → 印表機」把 <b>TP805</b> 設為<b>預設印表機</b>；在印表機「列印喜好設定」把紙張設成跟實際紙捲一樣的寬度（80／58／48mm）、切紙選「每頁切紙／Page End」。</li>
           <li>對 Chrome 捷徑按右鍵 →「內容」，在「目標」最後加上一個空格和 <span class="code">--kiosk-printing</span>，例如：<br><span class="code">"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk-printing</span></li>

@@ -4,7 +4,7 @@ import ADMIN_HTML from './admin.html';
 import { printPage, cleanPrint, parsePrint } from './print.js';
 import JSQR from './vendor/jsqr.min.js.txt'; // jsQR 1.4.0（Apache-2.0，見 vendor/jsqr.LICENSE.txt）
 
-const VERSION = '1.9.0';
+const VERSION = '1.10.0';
 const cleanNote = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
 // 獎品有沒有庫存：勾了「連動領獎內容」就看領獎內容池，否則看剩餘數量
 const IN_STOCK = '(CASE WHEN p.link_pool = 1 THEN EXISTS (SELECT 1 FROM rewards r WHERE r.campaign_id = p.campaign_id AND r.prize_name = p.name AND r.sent_at IS NULL) ELSE p.remaining > 0 END)';
@@ -259,6 +259,64 @@ async function handleAdmin(request, env, url) {
     if (!c) throw Object.assign(new Error('請先選擇活動'), { status: 400 });
     return c;
   };
+
+  // ----- Windows 一鍵設定檔：設預設印表機、建立免確認列印的捷徑 -----
+  if (path === '/admin/print-setup.bat') {
+    const admin = url.origin + '/admin';
+    const ps = `$ErrorActionPreference = 'Continue'
+$Host.UI.RawUI.WindowTitle = '刮刮樂列印設定'
+Write-Host ''
+Write-Host '=== 刮刮樂列印設定 ===' -ForegroundColor Green
+Write-Host ''
+# 1. 找熱感印表機
+$list = @(Get-Printer | Sort-Object Name)
+$p = $list | Where-Object { $_.Name -match 'TP\\s*-?\\s*805|POS|Receipt|Thermal|80mm|58mm' } | Select-Object -First 1
+if ($p) {
+  $ans = Read-Host ("找到印表機「" + $p.Name + "」，要用這台嗎？(Y/N，直接按 Enter = Y)")
+  if ($ans -match '^[Nn]') { $p = $null }
+}
+if (-not $p) {
+  Write-Host '這台電腦的印表機：'
+  for ($i = 0; $i -lt $list.Count; $i++) { Write-Host ("  " + ($i + 1) + ". " + $list[$i].Name) }
+  $n = Read-Host '請輸入熱感印表機的編號'
+  $k = 0
+  if ([int]::TryParse($n, [ref]$k) -and $k -ge 1 -and $k -le $list.Count) { $p = $list[$k - 1] }
+}
+if (-not $p) { Write-Host '沒有選到印表機，結束。' -ForegroundColor Red; Read-Host '按 Enter 關閉'; exit }
+# 2. 設成預設印表機（並關掉「讓 Windows 管理預設印表機」）
+Set-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows' -Name LegacyDefaultPrinterMode -Value 1 -ErrorAction SilentlyContinue
+(New-Object -ComObject WScript.Network).SetDefaultPrinter($p.Name)
+Write-Host ("[完成] 已把「" + $p.Name + "」設為預設印表機") -ForegroundColor Green
+# 3. 建立桌面捷徑：Chrome（找不到就用 Edge）＋ 免確認列印，獨立視窗不影響平常的瀏覽器
+$cands = @("$env:ProgramFiles\\Google\\Chrome\\Application\\chrome.exe", "\${env:ProgramFiles(x86)}\\Google\\Chrome\\Application\\chrome.exe", "$env:LocalAppData\\Google\\Chrome\\Application\\chrome.exe",
+  "\${env:ProgramFiles(x86)}\\Microsoft\\Edge\\Application\\msedge.exe", "$env:ProgramFiles\\Microsoft\\Edge\\Application\\msedge.exe")
+$browser = $cands | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $browser) { Write-Host '找不到 Chrome 或 Edge，請先安裝 Chrome。' -ForegroundColor Red; Read-Host '按 Enter 關閉'; exit }
+$data = Join-Path $env:LocalAppData 'ScratchLotteryPrint'
+$lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) '刮刮樂列印.lnk'
+$sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+$sc.TargetPath = $browser
+$sc.Arguments = '--kiosk-printing --user-data-dir="' + $data + '" --app=${admin}'
+$sc.IconLocation = $browser + ',0'
+$sc.Description = '刮刮樂後台（列印不跳視窗）'
+$sc.Save()
+Write-Host '[完成] 已在桌面建立「刮刮樂列印」捷徑' -ForegroundColor Green
+Write-Host ''
+Write-Host '最後一步：等一下會打開這台印表機的「列印喜好設定」，' -ForegroundColor Yellow
+Write-Host '  請把「紙張大小」選成跟紙捲一樣的寬度（例如 48mm／58mm），切紙選「每頁切紙」，按確定。' -ForegroundColor Yellow
+Read-Host '按 Enter 打開列印喜好設定'
+Start-Process rundll32.exe -ArgumentList ('printui.dll,PrintUIEntry /e /n "' + $p.Name + '"')
+Write-Host ''
+Write-Host '完成！之後請從桌面的「刮刮樂列印」打開後台（第一次要登入），按列印就會直接出紙。' -ForegroundColor Green
+Read-Host '按 Enter 關閉'
+`;
+    // PowerShell -EncodedCommand：UTF-16LE + base64，中文不會亂碼
+    const u16 = new Uint8Array(ps.length * 2);
+    for (let i = 0; i < ps.length; i++) { const c = ps.charCodeAt(i); u16[i * 2] = c & 255; u16[i * 2 + 1] = c >> 8; }
+    let bin = ''; for (let i = 0; i < u16.length; i += 0x8000) bin += String.fromCharCode(...u16.subarray(i, i + 0x8000));
+    const bat = ['@echo off', 'powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ' + btoa(bin), ''].join('\r\n');
+    return new Response(bat, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="scratch-print-setup.bat"', 'Cache-Control': 'no-store' } });
+  }
 
   // ----- 熱感印表機列印頁 -----
   if (path === '/admin/print') {
