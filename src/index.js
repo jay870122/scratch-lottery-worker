@@ -3,7 +3,7 @@ import BOARD_HTML from './board.html';
 import ADMIN_HTML from './admin.html';
 import JSQR from './vendor/jsqr.min.js.txt'; // jsQR 1.4.0（Apache-2.0，見 vendor/jsqr.LICENSE.txt）
 
-const VERSION = '1.3.1';
+const VERSION = '1.4.0';
 // 獎品有沒有庫存：勾了「連動領獎內容」就看領獎內容池，否則看剩餘數量
 const IN_STOCK = '(CASE WHEN p.link_pool = 1 THEN EXISTS (SELECT 1 FROM rewards r WHERE r.campaign_id = p.campaign_id AND r.prize_name = p.name AND r.sent_at IS NULL) ELSE p.remaining > 0 END)';
 const TZ = 8 * 3600e3; // 台灣時間
@@ -50,7 +50,10 @@ async function getCampaign(db, id) {
   return id ? db.prepare('SELECT * FROM campaigns WHERE id = ?').bind(Number(id)).first() : null;
 }
 /** 給前端的活動資料（標題、公告、配色、刮漆文字） */
+const ended = (c, now = Date.now()) => !!(c.end_at && now >= c.end_at);
+const fmtMin = (ms) => fmtFull(ms).replace(/:\d{2}$/, '');
 const publicCampaign = (c) => c && ({
+  endAt: c.end_at || null, ended: ended(c), endText: c.end_at ? fmtMin(c.end_at) : '',
   id: c.id, title: c.title || c.name, notice: c.notice || '', theme: parseTheme(c.theme),
   scratchText: c.scratch_text || '刮開看看', hintText: c.hint_text || '👉 用手指刮開圖層！', active: !!c.active,
 });
@@ -77,6 +80,7 @@ async function drawSerial(db, code) {
   if (s.used) return { error: '序號已使用', cid };
   const camp = await getCampaign(db, cid);
   if (!camp || !camp.active) return { error: '此活動已結束', cid };
+  if (ended(camp)) return { error: `此活動已於 ${fmtMin(camp.end_at)} 結束`, cid };
 
   for (let attempt = 0; attempt < 6; attempt++) {
     const { results: prizes } = await db.prepare(`SELECT p.id, p.name, p.weight, p.color FROM prizes p WHERE p.campaign_id = ? AND p.active = 1 AND p.weight > 0 AND ${IN_STOCK} ORDER BY p.sort, p.id`).bind(cid).all();
@@ -270,13 +274,14 @@ async function handleAdmin(request, env, url) {
     const name = String(body.name || '').trim();
     if (!name) return json({ ok: false, error: '請輸入活動名稱' }, 400);
     const v = [name, String(body.title || '').trim() || name, String(body.notice || ''), String(body.fallback || '').trim() || '未中獎',
-      String(body.scratch_text || '').trim(), String(body.hint_text || '').trim(), JSON.stringify(cleanTheme(body.theme)), body.active === false ? 0 : 1];
+      String(body.scratch_text || '').trim(), String(body.hint_text || '').trim(), JSON.stringify(cleanTheme(body.theme)), body.active === false ? 0 : 1,
+      Number(body.end_at) > 0 ? Math.trunc(Number(body.end_at)) : null];
     if (body.id) {
-      const r = await db.prepare('UPDATE campaigns SET name = ?, title = ?, notice = ?, fallback = ?, scratch_text = ?, hint_text = ?, theme = ?, active = ? WHERE id = ?').bind(...v, Number(body.id)).run();
+      const r = await db.prepare('UPDATE campaigns SET name = ?, title = ?, notice = ?, fallback = ?, scratch_text = ?, hint_text = ?, theme = ?, active = ?, end_at = ? WHERE id = ?').bind(...v, Number(body.id)).run();
       if (!r.meta.changes) return json({ ok: false, error: '找不到活動' }, 404);
       return json({ ok: true, id: Number(body.id) });
     }
-    const r = await db.prepare('INSERT INTO campaigns (name, title, notice, fallback, scratch_text, hint_text, theme, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(...v, Date.now()).run();
+    const r = await db.prepare('INSERT INTO campaigns (name, title, notice, fallback, scratch_text, hint_text, theme, active, end_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(...v, Date.now()).run();
     const id = r.meta.last_row_id;
     // 複製另一個活動的獎品設定（不含序號與領獎內容）
     if (body.copy_from) {

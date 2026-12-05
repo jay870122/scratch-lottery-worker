@@ -392,7 +392,14 @@
         fetch(`${GAS_API_URL}?action=getNotice&c=${encodeURIComponent(CAMPAIGN_ID)}`).then(res => res.json()).then(data => {
             applyTitle(data);
             if (data.notice) { noticeBoard.innerText = data.notice; noticeBoard.style.display = "block"; }
+            showEnded(data.campaign);
         });
+    }
+    // 活動已結束：不能再刮新的，但「我的抽獎紀錄」照常可以看
+    function showEnded(c) {
+        if (!c || !c.ended || DEMO) return;
+        inputSection.style.display = "none";
+        errorArea.innerHTML = `<div style="color:var(--main-dark);font-weight:bold;background:#fff;border-radius:12px;padding:12px 16px;display:inline-block;box-shadow:0 4px 12px rgba(0,0,0,.06)">⏰ 活動已於 ${escHtml(c.endText)} 結束<br><small style="font-weight:normal;color:#64748b">感謝參加！下方可以查看你的抽獎紀錄</small></div>`;
     }
 
     function startLottery(code) {
@@ -410,6 +417,7 @@
                 if (data.status === "error") { 
                     errorArea.innerText = `❌ ${data.message}`; 
                     inputSection.style.display = "block"; 
+                    showEnded(data.campaign);
                     return; 
                 }
                 currentPrizeName = data.prizeName;

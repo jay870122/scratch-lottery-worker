@@ -171,6 +171,8 @@
           <div class="presets" id="presets"></div>
           <label>保底獎（所有獎品抽完時發這個）</label><input id="ceFallback" maxlength="40" placeholder="未中獎">
           <div id="ceCopyWrap"><label>獎品設定</label><select id="ceCopy"><option value="">從空白開始</option></select></div>
+          <label>結束時間（台灣時間，留空＝不限；時間到後未使用的序號不能再刮，已刮過的仍可查看結果）</label>
+          <div class="row"><input type="datetime-local" id="ceEnd" style="width:auto"><button type="button" id="ceEndClear" style="padding:5px 10px">清除</button></div>
           <label style="display:flex;align-items:center;gap:8px;color:#1f2937"><input type="checkbox" id="ceActive" style="width:auto"> 啟用（停用後此活動的序號不能再抽）</label>
           <div class="row" style="margin-top:14px"><button class="pri" id="ceSave">儲存</button><span class="err" id="ceErr" style="margin:0"></span></div>
         </div>
@@ -256,7 +258,7 @@ async function loadHome() {
     `<p class="muted">保底獎：<b>${esc(o.campaign.fallback || '未中獎')}</b>（所有獎品抽完時發出，可在「🎨 活動」修改）</p>`
     : '<p class="muted">還沒有獎品，請到「獎品」新增。</p>';
   const c = o.campaign;
-  $('#homeCamp').innerHTML = `<p style="margin-top:0"><b>${esc(c.title)}</b> ${c.active ? '<span class="tag t-ok">進行中</span>' : '<span class="tag">已停用</span>'} ${c.id === DEFAULT_ID ? '<span class="tag">預設活動</span>' : ''}</p>
+  $('#homeCamp').innerHTML = `<p style="margin-top:0"><b>${esc(c.title)}</b> ${statusTag(c)}${c.end_at ? ` <span class="muted">⏰ ${Date.now() >= c.end_at ? '已於' : '結束於'} ${fmtShort(c.end_at)}</span>` : ''} ${c.id === DEFAULT_ID ? '<span class="tag">預設活動</span>' : ''}</p>
     <div class="row"><a class="btn" href="/?c=${c.id}" target="_blank">打開刮刮樂頁</a><a class="btn" href="/board?c=${c.id}" target="_blank">📊 這個活動的看板</a><a class="btn" href="${adminUrl('/admin/api/serials/export')}">下載序號 CSV</a><button onclick="openCampaign(${c.id})">🎨 編輯外觀</button></div>`;
 }
 
@@ -405,6 +407,12 @@ const PRESETS = [
 ];
 $('#presets').innerHTML = PRESETS.map(([n, t], i) => `<button type="button" data-ps="${i}"><i style="background:linear-gradient(90deg,${t.main} 50%,${t.accent} 50%)"></i>${n}</button>`).join('');
 $('#presets').onclick = (e) => { const b = e.target.closest('[data-ps]'); if (!b) return; setColors(PRESETS[b.dataset.ps][1]); sendPreview(); };
+// 結束時間：一律以台灣時間輸入／顯示
+const toLocalInput = (ms) => { const d = new Date(ms + 8 * 3600e3); return d.toISOString().slice(0, 16); };
+const fromLocalInput = (v) => (v ? new Date(v + ':00+08:00').getTime() : null);
+const fmtShort = (ms) => toLocalInput(ms).replace('T', ' ').replace(/-/g, '/');
+const statusTag = (c) => !c.active ? '<span class="tag">已停用</span>' : c.end_at && Date.now() >= c.end_at ? '<span class="tag t-used">已結束</span>' : '<span class="tag t-ok">進行中</span>';
+$('#ceEndClear').onclick = () => { $('#ceEnd').value = ''; };
 const COLOR_IDS = { main: '#cMain', accent: '#cAccent', bg1: '#cBg1', bg2: '#cBg2', scratch: '#cScratch' };
 function setColors(t) { for (const [k, id] of Object.entries(COLOR_IDS)) $(id).value = t[k]; }
 function getColors() { return Object.fromEntries(Object.entries(COLOR_IDS).map(([k, id]) => [k, $(id).value])); }
@@ -415,7 +423,8 @@ async function loadCampaigns() {
   $('#campList').innerHTML = CAMPS.map((c) => `<div class="camp ${c.id === CID ? 'cur' : ''}">
     <div class="sw" style="background:linear-gradient(135deg,${c.theme.main},${c.theme.accent})">${esc(c.title || c.name)}</div>
     <div class="bd"><b>${esc(c.name)}</b> <span class="muted">#${c.id}</span><br>
-      ${c.active ? '<span class="tag t-ok">進行中</span>' : '<span class="tag">已停用</span>'} ${c.id === DEFAULT_ID ? '<span class="tag t-warn">預設</span>' : ''}
+      ${statusTag(c)} ${c.id === DEFAULT_ID ? '<span class="tag t-warn">預設</span>' : ''}
+      ${c.end_at ? `<div class="muted" style="margin-top:4px">⏰ ${Date.now() >= c.end_at ? '已於' : '結束於'} ${fmtShort(c.end_at)}</div>` : ''}
       <div class="muted" style="margin-top:6px">序號 ${c.serial_used}／${c.serial_total}・今日 ${c.draw_today} 抽・累計 ${c.draw_total} 抽</div></div>
     <div class="ac"><button class="pri" data-ca="use" data-id="${c.id}">管理這個活動</button><button data-ca="edit" data-id="${c.id}">🎨 編輯</button>
       <a class="btn" href="/?c=${c.id}" target="_blank">開啟</a>
@@ -446,6 +455,7 @@ function openCampaign(id) {
   $('#ceName').value = c?.name || ''; $('#ceTitleIn').value = c?.title || ''; $('#ceNotice').value = c?.notice || '';
   $('#ceScratch').value = c?.scratch_text || ''; $('#ceHint').value = c?.hint_text || ''; $('#ceFallback').value = c?.fallback || '未中獎';
   $('#ceActive').checked = c ? !!c.active : true;
+  $('#ceEnd').value = c?.end_at ? toLocalInput(c.end_at) : '';
   setColors(c?.theme || PRESETS[1][1]);
   $('#ceCopyWrap').hidden = !!c;
   $('#ceCopy').innerHTML = '<option value="">從空白開始</option>' + CAMPS.map((x) => `<option value="${x.id}">複製「${esc(x.name)}」的獎品</option>`).join('');
@@ -467,7 +477,7 @@ $('#ceSave').onclick = async () => {
   $('#ceErr').textContent = '';
   try {
     const r = await api('/admin/api/campaigns', { method: 'POST', body: JSON.stringify({ id: editId, name: $('#ceName').value, title: $('#ceTitleIn').value, notice: $('#ceNotice').value,
-      scratch_text: $('#ceScratch').value, hint_text: $('#ceHint').value, fallback: $('#ceFallback').value, theme: getColors(), active: $('#ceActive').checked,
+      scratch_text: $('#ceScratch').value, hint_text: $('#ceHint').value, fallback: $('#ceFallback').value, theme: getColors(), active: $('#ceActive').checked, end_at: fromLocalInput($('#ceEnd').value),
       copy_from: editId ? null : $('#ceCopy').value || null }) });
     toast(editId ? '已儲存' : '已建立活動'); if (!editId) { CID = r.id; localStorage.setItem('scratch_cid', CID); }
     await loadCampList(); await overview(); loadCampaigns();
