@@ -35,7 +35,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 let lastTop = '';
 async function load() {
   try {
-    const d = await (await fetch('/api?action=getDashboard', { cache: 'no-store' })).json();
+    const d = await (await fetch('/api?action=getDashboard&c=' + encodeURIComponent(new URLSearchParams(location.search).get('c') || ''), { cache: 'no-store' })).json();
     document.getElementById('today').textContent = d.todayCount;
     const entries = Object.entries(d.prizeCounts || {}).sort((a, b) => b[1] - a[1]);
     const max = Math.max(1, ...entries.map((e) => e[1]));

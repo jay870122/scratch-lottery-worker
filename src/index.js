@@ -3,7 +3,7 @@ import BOARD_HTML from './board.html';
 import ADMIN_HTML from './admin.html';
 import JSQR from './vendor/jsqr.min.js.txt'; // jsQR 1.4.0（Apache-2.0，見 vendor/jsqr.LICENSE.txt）
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const TZ = 8 * 3600e3; // 台灣時間
 
 // ---------- 小工具 ----------
@@ -30,32 +30,54 @@ function safeEqual(a, b) {
   return r === 0;
 }
 
-async function getSettings(db) {
-  const { results } = await db.prepare('SELECT key, value FROM settings').all();
-  return Object.fromEntries(results.map((r) => [r.key, r.value ?? '']));
+// ---------- 活動 ----------
+const DEFAULT_THEME = { main: '#16a34a', accent: '#f97316', bg1: '#fefce8', bg2: '#ecfdf5', scratch: '#fbbf24' };
+const HEX = /^#[0-9a-fA-F]{6}$/;
+function cleanTheme(t) {
+  const out = { ...DEFAULT_THEME };
+  for (const k of Object.keys(DEFAULT_THEME)) if (HEX.test(t?.[k] || '')) out[k] = t[k].toLowerCase();
+  return out;
 }
+function parseTheme(s) { try { return cleanTheme(JSON.parse(s || '{}')); } catch { return { ...DEFAULT_THEME }; } }
+
+async function defaultCampaignId(db) {
+  const r = await db.prepare("SELECT value FROM settings WHERE key = 'default_campaign'").first();
+  return Number(r?.value) || 1;
+}
+async function getCampaign(db, id) {
+  return id ? db.prepare('SELECT * FROM campaigns WHERE id = ?').bind(Number(id)).first() : null;
+}
+/** 給前端的活動資料（標題、公告、配色、刮漆文字） */
+const publicCampaign = (c) => c && ({
+  id: c.id, title: c.title || c.name, notice: c.notice || '', theme: parseTheme(c.theme),
+  scratchText: c.scratch_text || '刮開看看', hintText: c.hint_text || '👉 用手指刮開圖層！', active: !!c.active,
+});
 
 /** 最新 5 筆（只給獎品名稱；不公開別人的領獎內容） */
-async function lastLogs(db) {
-  const { results } = await db.prepare('SELECT prize_name FROM draws ORDER BY at DESC, id DESC LIMIT 5').all();
+async function lastLogs(db, cid) {
+  const { results } = await db.prepare('SELECT prize_name FROM draws WHERE campaign_id = ? ORDER BY at DESC, id DESC LIMIT 5').bind(cid).all();
   return results.map((r) => ({ name: r.prize_name, url: '' }));
 }
 
 // ---------- 抽獎（原子操作） ----------
-async function drawSerial(db, code, settings) {
+async function drawSerial(db, code) {
   const played = async () => {
-    const d = await db.prepare(`SELECT d.prize_name, d.reward, COALESCE(d.color, (SELECT color FROM prizes WHERE name = d.prize_name ORDER BY id LIMIT 1)) AS color
+    const d = await db.prepare(`SELECT d.prize_name, d.reward, d.campaign_id,
+        COALESCE(d.color, (SELECT color FROM prizes WHERE name = d.prize_name AND campaign_id = d.campaign_id ORDER BY id LIMIT 1)) AS color
       FROM draws d WHERE d.serial = ?`).bind(code).first();
-    return d && { result: 'played', prizeName: d.prize_name, prizeUrl: d.reward || '', prizeColor: d.color || '' };
+    return d && { result: 'played', cid: d.campaign_id, prizeName: d.prize_name, prizeUrl: d.reward || '', prizeColor: d.color || '' };
   };
   const prev = await played();
   if (prev) return prev;
-  const s = await db.prepare('SELECT used FROM serials WHERE code = ?').bind(code).first();
+  const s = await db.prepare('SELECT used, campaign_id FROM serials WHERE code = ?').bind(code).first();
   if (!s) return { error: '序號無效' };
-  if (s.used) return { error: '序號已使用' };
+  const cid = s.campaign_id;
+  if (s.used) return { error: '序號已使用', cid };
+  const camp = await getCampaign(db, cid);
+  if (!camp || !camp.active) return { error: '此活動已結束', cid };
 
   for (let attempt = 0; attempt < 6; attempt++) {
-    const { results: prizes } = await db.prepare('SELECT id, name, probability, color FROM prizes WHERE active = 1 AND remaining > 0 ORDER BY sort, id').all();
+    const { results: prizes } = await db.prepare('SELECT id, name, probability, color FROM prizes WHERE campaign_id = ? AND active = 1 AND remaining > 0 ORDER BY sort, id').bind(cid).all();
     // 與原本相同：依序累加機率，落在誰就是誰；總和不足 1 時剩下的機率歸最後一個有庫存的獎品
     let pick = null;
     if (prizes.length) {
@@ -66,68 +88,74 @@ async function drawSerial(db, code, settings) {
         if (r < sum || i === prizes.length - 1) { pick = prizes[i]; break; }
       }
     }
-    const name = pick ? pick.name : settings.fallback || '未中獎';
-    const color = pick ? pick.color : (await db.prepare('SELECT color FROM prizes WHERE name = ? LIMIT 1').bind(name).first())?.color || null;
+    const name = pick ? pick.name : camp.fallback || '未中獎';
+    const color = pick ? pick.color : (await db.prepare('SELECT color FROM prizes WHERE campaign_id = ? AND name = ? LIMIT 1').bind(cid, name).first())?.color || null;
     const now = Date.now(), nonce = crypto.randomUUID();
     const mine = 'EXISTS (SELECT 1 FROM draws WHERE serial = ?1 AND nonce = ?2)';
     let res;
     try {
       res = await db.batch([
-        db.prepare(`INSERT INTO draws (serial, prize_name, color, nonce, at)
-          SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM serials WHERE code = ?1 AND used = 0)
+        db.prepare(`INSERT INTO draws (serial, prize_name, color, nonce, at, campaign_id)
+          SELECT ?1, ?2, ?3, ?4, ?5, ?7 WHERE EXISTS (SELECT 1 FROM serials WHERE code = ?1 AND used = 0)
             AND (?6 IS NULL OR EXISTS (SELECT 1 FROM prizes WHERE id = ?6 AND remaining > 0))`)
-          .bind(code, name, color, nonce, now, pick ? pick.id : null),
+          .bind(code, name, color, nonce, now, pick ? pick.id : null, cid),
         db.prepare(`UPDATE serials SET used = 1, used_at = ?3 WHERE code = ?1 AND used = 0 AND ${mine}`).bind(code, nonce, now),
         db.prepare(`UPDATE prizes SET remaining = remaining - 1 WHERE id = ?3 AND remaining > 0 AND ${mine}`).bind(code, nonce, pick ? pick.id : null),
-        // 從領獎內容池發出一筆（同一筆不會發給兩個人）
+        // 從這個活動的領獎內容池發出一筆（同一筆不會發給兩個人）
         db.prepare(`UPDATE rewards SET serial = ?1, sent_at = ?4
-          WHERE id = (SELECT id FROM rewards WHERE prize_name = ?3 AND sent_at IS NULL ORDER BY id LIMIT 1) AND ${mine}`).bind(code, nonce, name, now),
+          WHERE id = (SELECT id FROM rewards WHERE campaign_id = ?5 AND prize_name = ?3 AND sent_at IS NULL ORDER BY id LIMIT 1) AND ${mine}`).bind(code, nonce, name, now, cid),
         db.prepare(`UPDATE draws SET reward = (SELECT content FROM rewards WHERE serial = ?1) WHERE serial = ?1 AND nonce = ?2`).bind(code, nonce),
       ]);
     } catch (e) {
       if (!/UNIQUE/i.test(String(e?.message ?? e))) throw e;
-      return (await played()) || { error: '系統忙碌' }; // 同一個序號同時被送出兩次
+      return (await played()) || { error: '系統忙碌', cid }; // 同一個序號同時被送出兩次
     }
     if (res[0].meta.changes === 1) {
       const d = await db.prepare('SELECT reward FROM draws WHERE serial = ?').bind(code).first();
-      return { result: 'new', prizeName: name, prizeUrl: d?.reward || '', prizeColor: color || '' };
+      return { result: 'new', cid, prizeName: name, prizeUrl: d?.reward || '', prizeColor: color || '' };
     }
     const again = await played();
     if (again) return again;
     const s2 = await db.prepare('SELECT used FROM serials WHERE code = ?').bind(code).first();
-    if (!s2 || s2.used) return { error: '序號已使用' };
+    if (!s2 || s2.used) return { error: '序號已使用', cid };
     // 抽中的獎品剛好被別人抽完 → 重抽
   }
-  return { error: '系統忙碌' };
+  return { error: '系統忙碌', cid };
 }
 
-// ---------- 公開 API（與原本 GAS 相同格式） ----------
+// ---------- 公開 API（與原本 GAS 相同格式，另附 campaign） ----------
 async function handleApi(env, url) {
   const db = env.DB;
   const action = url.searchParams.get('action');
-  if (action === 'getDashboard') return json(await dashboard(db), 200, CORS);
+  const cParam = Number(url.searchParams.get('c')) || null;
+  if (action === 'getDashboard') return json(await dashboard(db, cParam), 200, CORS);
 
-  const settings = await getSettings(db);
-  const base = { notice: settings.notice || '', title: settings.title || '' };
-  if (action === 'getNotice' || action === 'getLogs') return json({ status: 'success', ...base, logs: await lastLogs(db) }, 200, CORS);
+  const withCampaign = async (cid, extra) => {
+    const c = publicCampaign(await getCampaign(db, cid)) || publicCampaign(await getCampaign(db, await defaultCampaignId(db)));
+    return json({ ...extra, notice: c?.notice || '', title: c?.title || '', campaign: c, logs: c ? await lastLogs(db, c.id) : [] }, 200, CORS);
+  };
+  if (action === 'getNotice' || action === 'getLogs') return withCampaign(cParam || (await defaultCampaignId(db)), { status: 'success' });
 
   const code = String(url.searchParams.get('code') || '').trim();
-  if (!code) return json({ status: 'error', message: '序號缺失', ...base, logs: await lastLogs(db) }, 200, CORS);
+  if (!code) return withCampaign(cParam || (await defaultCampaignId(db)), { status: 'error', message: '序號缺失' });
   try {
-    const r = await drawSerial(db, code, settings);
-    if (r.error) return json({ status: 'error', message: r.error, ...base, logs: await lastLogs(db) }, 200, CORS);
-    return json({ status: 'success', ...r, ...base, logs: await lastLogs(db) }, 200, CORS);
+    const r = await drawSerial(db, code);
+    const cid = r.cid || cParam || (await defaultCampaignId(db));
+    if (r.error) return withCampaign(cid, { status: 'error', message: r.error });
+    const { cid: _, ...rest } = r;
+    return withCampaign(cid, { status: 'success', ...rest });
   } catch (e) {
     console.error(e);
-    return json({ status: 'error', message: '系統忙碌', ...base, logs: [] }, 200, CORS);
+    return json({ status: 'error', message: '系統忙碌', notice: '', logs: [] }, 200, CORS);
   }
 }
 
-async function dashboard(db) {
+async function dashboard(db, cid) {
   const start = dayStart(Date.now());
+  const f = cid ? ' AND campaign_id = ?' : '', a = cid ? [cid] : [];
   const [today, recent] = await db.batch([
-    db.prepare('SELECT prize_name, COUNT(*) AS n FROM draws WHERE at >= ? GROUP BY prize_name ORDER BY n DESC').bind(start),
-    db.prepare('SELECT serial, prize_name, at FROM draws ORDER BY at DESC, id DESC LIMIT 10'),
+    db.prepare(`SELECT prize_name, COUNT(*) AS n FROM draws WHERE at >= ?${f} GROUP BY prize_name ORDER BY n DESC`).bind(start, ...a),
+    db.prepare(`SELECT serial, prize_name, at FROM draws WHERE 1${f} ORDER BY at DESC, id DESC LIMIT 10`).bind(...a),
   ]);
   const prizeCounts = {};
   let todayCount = 0;
@@ -148,7 +176,7 @@ async function isAdmin(request, env) {
 /** 解析從 Google 試算表複製的內容（Tab 分隔，含引號包住的多行儲存格） */
 function parseTable(text) {
   text = String(text || '').replace(/\r\n?/g, '\n');
-  const sep = '\t'; // 從 Google 試算表複製的資料一律是 Tab 分隔
+  const sep = '\t';
   const rows = [];
   let row = [], cell = '', q = false;
   for (let i = 0; i < text.length; i++) {
@@ -194,6 +222,9 @@ const csv = (rows) => '﻿' + rows.map((r) => r.map((c) => {
   const s = String(c ?? '');
   return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }).join(',')).join('\n');
+const csvResponse = (rows, name) => new Response(csv(rows), {
+  headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` },
+});
 
 async function handleAdmin(request, env, url) {
   const db = env.DB, path = url.pathname, method = request.method;
@@ -203,7 +234,7 @@ async function handleAdmin(request, env, url) {
     const { password } = await request.json().catch(() => ({}));
     if (!env.ADMIN_PASSWORD || !safeEqual(password, env.ADMIN_PASSWORD)) {
       await new Promise((r) => setTimeout(r, 800));
-      return json({ ok: false, error: '密碼錯誤' }, 401);
+      return json({ ok: false, error: env.ADMIN_PASSWORD ? '密碼錯誤' : '尚未設定 ADMIN_PASSWORD' }, 401);
     }
     const exp = String(Date.now() + 7 * 86400e3);
     const val = `${exp}.${await hmac(env.ADMIN_PASSWORD + ':adm', exp)}`;
@@ -215,26 +246,79 @@ async function handleAdmin(request, env, url) {
   if (method !== 'GET' && !(request.headers.get('Content-Type') || '').includes('application/json')) return json({ ok: false, error: 'bad request' }, 400);
   const body = method === 'POST' ? await request.json().catch(() => ({})) : {};
   const q = (k) => url.searchParams.get(k) || '';
+  // 目前操作的活動
+  const cid = Number(body.cid || q('cid')) || 0;
+  const needCampaign = async () => {
+    const c = await getCampaign(db, cid);
+    if (!c) throw Object.assign(new Error('請先選擇活動'), { status: 400 });
+    return c;
+  };
 
-  // 總覽
-  if (path === '/admin/api/overview') {
+  // ----- 活動 -----
+  if (path === '/admin/api/campaigns' && method === 'GET') {
     const start = dayStart(Date.now());
-    const [ser, dr, prizes, batches] = await db.batch([
-      db.prepare('SELECT COUNT(*) AS total, COALESCE(SUM(used), 0) AS used FROM serials'),
-      db.prepare('SELECT COUNT(*) AS total, COALESCE(SUM(at >= ?), 0) AS today FROM draws').bind(start),
-      db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM rewards r WHERE r.prize_name = p.name AND r.sent_at IS NULL) AS pool_left,
-          (SELECT COUNT(*) FROM rewards r WHERE r.prize_name = p.name) AS pool_total,
-          (SELECT COUNT(*) FROM draws d WHERE d.prize_name = p.name) AS won
-        FROM prizes p ORDER BY sort, id`),
-      db.prepare('SELECT batch, COUNT(*) AS total, SUM(used) AS used FROM serials GROUP BY batch ORDER BY MAX(created_at) DESC'),
-    ]);
-    const fallbackPool = await db.prepare('SELECT COUNT(*) AS n FROM rewards WHERE prize_name = ? AND sent_at IS NULL').bind((await getSettings(db)).fallback || '未中獎').first();
-    return json({ ok: true, version: VERSION, serials: ser.results[0], draws: dr.results[0], prizes: prizes.results, batches: batches.results,
-      settings: await getSettings(db), fallbackPool: fallbackPool?.n || 0, dashboard: await dashboard(db) });
+    const { results } = await db.prepare(`SELECT c.*,
+        (SELECT COUNT(*) FROM serials s WHERE s.campaign_id = c.id) AS serial_total,
+        (SELECT COUNT(*) FROM serials s WHERE s.campaign_id = c.id AND s.used = 1) AS serial_used,
+        (SELECT COUNT(*) FROM draws d WHERE d.campaign_id = c.id) AS draw_total,
+        (SELECT COUNT(*) FROM draws d WHERE d.campaign_id = c.id AND d.at >= ?) AS draw_today
+      FROM campaigns c ORDER BY c.active DESC, c.created_at DESC`).bind(start).all();
+    for (const c of results) c.theme = parseTheme(c.theme);
+    return json({ ok: true, version: VERSION, campaigns: results, defaultId: await defaultCampaignId(db) });
+  }
+  if (path === '/admin/api/campaigns' && method === 'POST') {
+    const name = String(body.name || '').trim();
+    if (!name) return json({ ok: false, error: '請輸入活動名稱' }, 400);
+    const v = [name, String(body.title || '').trim() || name, String(body.notice || ''), String(body.fallback || '').trim() || '未中獎',
+      String(body.scratch_text || '').trim(), String(body.hint_text || '').trim(), JSON.stringify(cleanTheme(body.theme)), body.active === false ? 0 : 1];
+    if (body.id) {
+      const r = await db.prepare('UPDATE campaigns SET name = ?, title = ?, notice = ?, fallback = ?, scratch_text = ?, hint_text = ?, theme = ?, active = ? WHERE id = ?').bind(...v, Number(body.id)).run();
+      if (!r.meta.changes) return json({ ok: false, error: '找不到活動' }, 404);
+      return json({ ok: true, id: Number(body.id) });
+    }
+    const r = await db.prepare('INSERT INTO campaigns (name, title, notice, fallback, scratch_text, hint_text, theme, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(...v, Date.now()).run();
+    const id = r.meta.last_row_id;
+    // 複製另一個活動的獎品設定（不含序號與領獎內容）
+    if (body.copy_from) {
+      await db.prepare(`INSERT INTO prizes (name, probability, remaining, color, sort, active, campaign_id)
+        SELECT name, probability, remaining, color, sort, active, ? FROM prizes WHERE campaign_id = ?`).bind(id, Number(body.copy_from)).run();
+    }
+    return json({ ok: true, id });
+  }
+  if (path === '/admin/api/campaigns/default' && method === 'POST') {
+    await needCampaign();
+    await db.prepare("INSERT INTO settings (key, value) VALUES ('default_campaign', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(cid)).run();
+    return json({ ok: true });
+  }
+  if (path === '/admin/api/campaigns/delete' && method === 'POST') {
+    await needCampaign();
+    const n = await db.prepare('SELECT COUNT(*) AS n FROM draws WHERE campaign_id = ?').bind(cid).first();
+    if (n.n) return json({ ok: false, error: '這個活動已經有人抽過，不能刪除（可以改成「停用」）' }, 400);
+    if (cid === (await defaultCampaignId(db))) return json({ ok: false, error: '這是預設活動，請先把別的活動設為預設' }, 400);
+    await db.batch(['prizes', 'serials', 'rewards'].map((t) => db.prepare(`DELETE FROM ${t} WHERE campaign_id = ?`).bind(cid))
+      .concat(db.prepare('DELETE FROM campaigns WHERE id = ?').bind(cid)));
+    return json({ ok: true });
   }
 
-  // 獎品：整份清單儲存
+  // ----- 單一活動總覽 -----
+  if (path === '/admin/api/overview') {
+    const c = await needCampaign();
+    const start = dayStart(Date.now());
+    const [ser, dr, prizes] = await db.batch([
+      db.prepare('SELECT COUNT(*) AS total, COALESCE(SUM(used), 0) AS used FROM serials WHERE campaign_id = ?').bind(cid),
+      db.prepare('SELECT COUNT(*) AS total, COALESCE(SUM(at >= ?), 0) AS today FROM draws WHERE campaign_id = ?').bind(start, cid),
+      db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM rewards r WHERE r.campaign_id = p.campaign_id AND r.prize_name = p.name AND r.sent_at IS NULL) AS pool_left,
+          (SELECT COUNT(*) FROM rewards r WHERE r.campaign_id = p.campaign_id AND r.prize_name = p.name) AS pool_total,
+          (SELECT COUNT(*) FROM draws d WHERE d.campaign_id = p.campaign_id AND d.prize_name = p.name) AS won
+        FROM prizes p WHERE p.campaign_id = ? ORDER BY sort, id`).bind(cid),
+    ]);
+    c.theme = parseTheme(c.theme);
+    return json({ ok: true, campaign: c, serials: ser.results[0], draws: dr.results[0], prizes: prizes.results, dashboard: await dashboard(db, cid) });
+  }
+
+  // ----- 獎品：整份清單儲存 -----
   if (path === '/admin/api/prizes' && method === 'POST') {
+    await needCampaign();
     const list = Array.isArray(body.prizes) ? body.prizes : [];
     for (const p of list) {
       if (!String(p.name || '').trim()) return json({ ok: false, error: '獎品名稱不能空白' }, 400);
@@ -243,134 +327,124 @@ async function handleAdmin(request, env, url) {
       if (!(Number(p.remaining) >= 0)) return json({ ok: false, error: `【${p.name}】剩餘數量需為 0 以上` }, 400);
     }
     const keep = list.filter((p) => p.id).map((p) => Number(p.id));
-    const stmts = [db.prepare(`DELETE FROM prizes WHERE id NOT IN (${keep.map(() => '?').join(',') || 'NULL'})`).bind(...keep)];
+    const stmts = [db.prepare('DELETE FROM prizes WHERE campaign_id = ? AND id NOT IN (SELECT value FROM json_each(?))').bind(cid, JSON.stringify(keep))];
     list.forEach((p, i) => {
-      const v = [String(p.name).trim(), Number(p.probability), Math.trunc(Number(p.remaining)), p.color || null, i, p.active === false ? 0 : 1];
+      const v = [String(p.name).trim(), Number(p.probability), Math.trunc(Number(p.remaining)), HEX.test(p.color || '') ? p.color : null, i, p.active === false ? 0 : 1];
       stmts.push(p.id
-        ? db.prepare('UPDATE prizes SET name = ?, probability = ?, remaining = ?, color = ?, sort = ?, active = ? WHERE id = ?').bind(...v, Number(p.id))
-        : db.prepare('INSERT INTO prizes (name, probability, remaining, color, sort, active) VALUES (?, ?, ?, ?, ?, ?)').bind(...v));
+        ? db.prepare('UPDATE prizes SET name = ?, probability = ?, remaining = ?, color = ?, sort = ?, active = ? WHERE id = ? AND campaign_id = ?').bind(...v, Number(p.id), cid)
+        : db.prepare('INSERT INTO prizes (name, probability, remaining, color, sort, active, campaign_id) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(...v, cid));
     });
     await db.batch(stmts);
     return json({ ok: true });
   }
 
-  // 設定（公告、保底獎、標題）
-  if (path === '/admin/api/settings' && method === 'POST') {
-    const stmts = ['notice', 'fallback', 'title'].filter((k) => k in body)
-      .map((k) => db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(k, String(body[k] ?? '')));
-    if (stmts.length) await db.batch(stmts);
-    return json({ ok: true });
-  }
-
-  // 序號
+  // ----- 序號 -----
   if (path === '/admin/api/serials' && method === 'GET') {
-    const where = [], args = [];
-    if (q('q')) { where.push('code LIKE ?'); args.push('%' + q('q').toUpperCase() + '%'); }
-    if (q('batch')) { where.push('batch IS ?'); args.push(q('batch') === '(未分類)' ? null : q('batch')); }
-    if (q('status') === 'used') where.push('used = 1');
-    if (q('status') === 'unused') where.push('used = 0');
-    const w = where.length ? 'WHERE ' + where.join(' AND ') : '';
-    const { results } = await db.prepare(`SELECT s.code, s.used, s.used_at, s.batch, (SELECT prize_name FROM draws WHERE serial = s.code) AS prize
+    await needCampaign();
+    const where = ['s.campaign_id = ?'], args = [cid];
+    if (q('q')) { where.push('s.code LIKE ?'); args.push('%' + q('q').toUpperCase() + '%'); }
+    if (q('status') === 'used') where.push('s.used = 1');
+    if (q('status') === 'unused') where.push('s.used = 0');
+    const w = 'WHERE ' + where.join(' AND ');
+    const { results } = await db.prepare(`SELECT s.code, s.used, s.used_at, (SELECT prize_name FROM draws WHERE serial = s.code) AS prize
       FROM serials s ${w} ORDER BY s.created_at DESC, s.code LIMIT 300 OFFSET ?`).bind(...args, Number(q('offset')) || 0).all();
-    const total = await db.prepare(`SELECT COUNT(*) AS n FROM serials ${w}`).bind(...args).first();
+    const total = await db.prepare(`SELECT COUNT(*) AS n FROM serials s ${w}`).bind(...args).first();
     return json({ ok: true, serials: results, total: total.n });
   }
   if (path === '/admin/api/serials/import' && method === 'POST') {
     // 每列：序號 [Tab 狀態「已使用」] [其他欄位…]；第一欄不是序號格式的列（例如標題）會略過
-    const rows = parseTable(body.text);
-    const batch = String(body.batch || '').trim() || null, now = Date.now();
-    const stmts = [];
-    for (const r of rows) {
+    await needCampaign();
+    const now = Date.now(), stmts = [];
+    for (const r of parseTable(body.text)) {
       const code = String(r[0] || '').trim();
       if (!/^[A-Za-z0-9_-]{3,64}$/.test(code)) continue;
       const used = r.some((c) => c === '已使用') ? 1 : 0;
-      const b = batch || (r[3] && !/^https?:/.test(r[3]) ? r[3] : null);
-      stmts.push(db.prepare('INSERT INTO serials (code, used, used_at, batch, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(code) DO NOTHING').bind(code, used, used ? now : null, b, now));
+      stmts.push(db.prepare('INSERT INTO serials (code, used, used_at, campaign_id, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(code) DO NOTHING').bind(code, used, used ? now : null, cid, now));
     }
     const added = await runChunks(db, stmts);
-    return json({ ok: true, read: stmts.length, added });
+    return json({ ok: true, read: stmts.length, added, skipped: stmts.length - added });
   }
   if (path === '/admin/api/serials/generate' && method === 'POST') {
+    await needCampaign();
     const count = Math.trunc(Number(body.count));
     if (!(count >= 1 && count <= 5000)) return json({ ok: false, error: '數量需為 1～5000' }, 400);
     const prefix = String(body.prefix ?? 'LINE').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
-    const batch = String(body.batch || '').trim() || null, now = Date.now();
-    const codes = new Set();
+    const now = Date.now(), codes = new Set();
     while (codes.size < count) codes.add(randomCode(prefix));
-    const stmts = [...codes].map((c) => db.prepare('INSERT OR IGNORE INTO serials (code, used, batch, created_at) VALUES (?, 0, ?, ?)').bind(c, batch, now));
+    const stmts = [...codes].map((c) => db.prepare('INSERT OR IGNORE INTO serials (code, used, campaign_id, created_at) VALUES (?, 0, ?, ?)').bind(c, cid, now));
     const added = await runChunks(db, stmts);
-    return json({ ok: true, added, codes: [...codes] });
+    return json({ ok: true, added, since: now });
   }
   if (path === '/admin/api/serials/delete' && method === 'POST') {
+    await needCampaign();
     const codes = (Array.isArray(body.codes) ? body.codes : []).map(String).slice(0, 5000);
-    const stmts = codes.map((c) => db.prepare('DELETE FROM serials WHERE code = ? AND used = 0').bind(c));
+    const stmts = codes.map((c) => db.prepare('DELETE FROM serials WHERE code = ? AND used = 0 AND campaign_id = ?').bind(c, cid));
     return json({ ok: true, deleted: await runChunks(db, stmts) });
   }
   if (path === '/admin/api/serials/export') {
+    const c = await needCampaign();
     const play = env.PLAY_URL || url.origin + '/';
-    const args = [], where = [];
-    if (q('batch')) { where.push('batch IS ?'); args.push(q('batch') === '(未分類)' ? null : q('batch')); }
+    const where = ['campaign_id = ?'], args = [cid];
     if (q('status') === 'unused') where.push('used = 0');
-    const { results } = await db.prepare(`SELECT code, used, used_at, batch FROM serials ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at, code`).bind(...args).all();
+    if (q('since')) { where.push('created_at = ?'); args.push(Number(q('since'))); }
+    const { results } = await db.prepare(`SELECT code, used, used_at FROM serials WHERE ${where.join(' AND ')} ORDER BY created_at, code`).bind(...args).all();
     const sep = play.includes('?') ? '&' : '?';
-    return new Response(csv([['序號', '狀態', '網址', '活動', '使用時間'], ...results.map((r) => [r.code, r.used ? '已使用' : '', play + sep + 'code=' + r.code, r.batch || '', r.used_at ? fmtFull(r.used_at) : ''])]), {
-      headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="serials.csv"` },
-    });
+    return csvResponse([['序號', '狀態', '網址', '活動', '使用時間'], ...results.map((r) => [r.code, r.used ? '已使用' : '', play + sep + 'code=' + r.code, c.name, r.used_at ? fmtFull(r.used_at) : ''])], `序號-${c.name}.csv`);
   }
 
-  // 領獎內容池
+  // ----- 領獎內容池 -----
   if (path === '/admin/api/rewards' && method === 'GET') {
-    const where = [], args = [];
+    await needCampaign();
+    const where = ['campaign_id = ?'], args = [cid];
     if (q('prize')) { where.push('prize_name = ?'); args.push(q('prize')); }
     if (q('status') === 'sent') where.push('sent_at IS NOT NULL');
     if (q('status') === 'unsent') where.push('sent_at IS NULL');
-    const w = where.length ? 'WHERE ' + where.join(' AND ') : '';
+    const w = 'WHERE ' + where.join(' AND ');
     const { results } = await db.prepare(`SELECT id, prize_name, content, serial, sent_at FROM rewards ${w} ORDER BY id DESC LIMIT 300 OFFSET ?`).bind(...args, Number(q('offset')) || 0).all();
     const total = await db.prepare(`SELECT COUNT(*) AS n FROM rewards ${w}`).bind(...args).first();
     return json({ ok: true, rewards: results, total: total.n });
   }
   if (path === '/admin/api/rewards/import' && method === 'POST') {
     // 兩種貼法：①整張表（獎項 Tab 內容 Tab 已發送）②指定獎項＋每行一筆內容
+    await needCampaign();
     const stmts = [], now = Date.now();
     const prize = String(body.prize || '').trim();
-    if (prize) {
-      for (const r of parseTable(body.text)) {
+    for (const r of parseTable(body.text)) {
+      if (prize) {
         const content = r.join('\t').trim();
-        if (content) stmts.push(db.prepare('INSERT INTO rewards (prize_name, content) VALUES (?, ?)').bind(prize, content));
-      }
-    } else {
-      for (const r of parseTable(body.text)) {
+        if (content) stmts.push(db.prepare('INSERT INTO rewards (prize_name, content, campaign_id) VALUES (?, ?, ?)').bind(prize, content, cid));
+      } else {
         if (r.length < 2 || !r[0] || !r[1] || r[0] === '獎項') continue;
-        const sent = r[2] === '已發送' ? now : null;
-        stmts.push(db.prepare('INSERT INTO rewards (prize_name, content, sent_at) VALUES (?, ?, ?)').bind(r[0], r[1], sent));
+        stmts.push(db.prepare('INSERT INTO rewards (prize_name, content, sent_at, campaign_id) VALUES (?, ?, ?, ?)').bind(r[0], r[1], r[2] === '已發送' ? now : null, cid));
       }
     }
     return json({ ok: true, added: await runChunks(db, stmts) });
   }
   if (path === '/admin/api/rewards/delete' && method === 'POST') {
+    await needCampaign();
     const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter(Boolean);
-    const stmts = ids.map((id) => db.prepare('DELETE FROM rewards WHERE id = ? AND sent_at IS NULL').bind(id));
+    const stmts = ids.map((id) => db.prepare('DELETE FROM rewards WHERE id = ? AND sent_at IS NULL AND campaign_id = ?').bind(id, cid));
     return json({ ok: true, deleted: await runChunks(db, stmts) });
   }
 
-  // 抽獎紀錄
+  // ----- 抽獎紀錄 -----
   if (path === '/admin/api/draws' && method === 'GET') {
-    const where = [], args = [];
+    await needCampaign();
+    const where = ['campaign_id = ?'], args = [cid];
     if (q('q')) { where.push('(serial LIKE ? OR prize_name LIKE ?)'); args.push('%' + q('q') + '%', '%' + q('q') + '%'); }
-    if (q('prize')) { where.push('prize_name = ?'); args.push(q('prize')); }
-    const w = where.length ? 'WHERE ' + where.join(' AND ') : '';
+    const w = 'WHERE ' + where.join(' AND ');
     const { results } = await db.prepare(`SELECT id, serial, prize_name, reward, at FROM draws ${w} ORDER BY at DESC, id DESC LIMIT 300 OFFSET ?`).bind(...args, Number(q('offset')) || 0).all();
     const total = await db.prepare(`SELECT COUNT(*) AS n FROM draws ${w}`).bind(...args).first();
     return json({ ok: true, draws: results, total: total.n });
   }
   if (path === '/admin/api/draws/export') {
-    const { results } = await db.prepare('SELECT serial, prize_name, reward, at FROM draws ORDER BY at, id').all();
-    return new Response(csv([['序號', '獎品', '領獎內容', '時間'], ...results.map((r) => [r.serial, r.prize_name, r.reward || '', fmtFull(r.at)])]), {
-      headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="draws.csv"` },
-    });
+    const c = await needCampaign();
+    const { results } = await db.prepare('SELECT serial, prize_name, reward, at FROM draws WHERE campaign_id = ? ORDER BY at, id').bind(cid).all();
+    return csvResponse([['序號', '獎品', '領獎內容', '時間'], ...results.map((r) => [r.serial, r.prize_name, r.reward || '', fmtFull(r.at)])], `抽獎紀錄-${c.name}.csv`);
   }
   if (path === '/admin/api/draws/import' && method === 'POST') {
     // 每列：序號 Tab 獎品 Tab 網址 Tab 時間（舊「抽獎紀錄」表）；同時把序號標成已使用、對應的領獎內容標成已發送
+    await needCampaign();
     const stmts = [];
     let read = 0;
     for (const r of parseTable(body.text)) {
@@ -379,22 +453,25 @@ async function handleAdmin(request, env, url) {
       read++;
       const at = parseSheetTime(r[3]) || Date.now();
       stmts.push(
-        db.prepare('INSERT OR IGNORE INTO draws (serial, prize_name, reward, at) VALUES (?, ?, ?, ?)').bind(code, r[1], r[2] || null, at),
+        db.prepare('INSERT OR IGNORE INTO draws (serial, prize_name, reward, at, campaign_id) VALUES (?, ?, ?, ?, ?)').bind(code, r[1], r[2] || null, at, cid),
+        db.prepare('INSERT OR IGNORE INTO serials (code, used, used_at, campaign_id, created_at) VALUES (?, 1, ?, ?, ?)').bind(code, at, cid, at),
         db.prepare('UPDATE serials SET used = 1, used_at = COALESCE(used_at, ?) WHERE code = ?').bind(at, code),
       );
-      if (r[2]) stmts.push(db.prepare('UPDATE rewards SET serial = ?1, sent_at = COALESCE(sent_at, ?2) WHERE id = (SELECT id FROM rewards WHERE content = ?3 AND prize_name = ?4 AND serial IS NULL ORDER BY sent_at IS NULL, id LIMIT 1) AND NOT EXISTS (SELECT 1 FROM rewards WHERE serial = ?1)').bind(code, at, r[2], r[1]));
+      if (r[2]) stmts.push(db.prepare(`UPDATE rewards SET serial = ?1, sent_at = COALESCE(sent_at, ?2)
+        WHERE id = (SELECT id FROM rewards WHERE campaign_id = ?5 AND content = ?3 AND prize_name = ?4 AND serial IS NULL ORDER BY sent_at IS NULL, id LIMIT 1)
+          AND NOT EXISTS (SELECT 1 FROM rewards WHERE serial = ?1)`).bind(code, at, r[2], r[1], cid));
     }
     await runChunks(db, stmts);
     return json({ ok: true, read });
   }
   if (path === '/admin/api/draws/undo' && method === 'POST') {
     // 撤銷一筆抽獎：序號恢復可用、獎品數量加回、領獎內容放回池子
-    const d = await db.prepare('SELECT serial, prize_name FROM draws WHERE id = ?').bind(Number(body.id)).first();
+    const d = await db.prepare('SELECT serial, prize_name, campaign_id FROM draws WHERE id = ?').bind(Number(body.id)).first();
     if (!d) return json({ ok: false, error: '找不到紀錄' }, 404);
     await db.batch([
       db.prepare('DELETE FROM draws WHERE id = ?').bind(Number(body.id)),
       db.prepare('UPDATE serials SET used = 0, used_at = NULL WHERE code = ?').bind(d.serial),
-      db.prepare('UPDATE prizes SET remaining = remaining + 1 WHERE id = (SELECT id FROM prizes WHERE name = ? ORDER BY id LIMIT 1)').bind(d.prize_name),
+      db.prepare('UPDATE prizes SET remaining = remaining + 1 WHERE id = (SELECT id FROM prizes WHERE campaign_id = ? AND name = ? ORDER BY id LIMIT 1)').bind(d.campaign_id, d.prize_name),
       db.prepare('UPDATE rewards SET serial = NULL, sent_at = NULL WHERE serial = ?').bind(d.serial),
     ]);
     return json({ ok: true });
@@ -423,6 +500,7 @@ export default {
       }
       return new Response('Not found', { status: 404 });
     } catch (e) {
+      if (e?.status) return json({ ok: false, error: e.message }, e.status);
       console.error(e);
       return json({ ok: false, error: '系統忙碌，請稍後再試' }, 500);
     }

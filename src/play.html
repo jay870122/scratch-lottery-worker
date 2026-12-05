@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>📚 開學季專屬刮刮樂</title>
+  <title>刮刮樂</title>
   <script src="/jsqr.js"></script>
   <style>
     /* ----- 開學季視覺風格 (文具綠 + 活力橘) v4 -----
@@ -20,12 +20,14 @@
       --success-color: #059669;    /* 成功綠 */
       --bg-color: #fefce8;         /* 背景色：筆記本米黃 */
       --scratch-color: #fbbf24;    /* 刮漆顏色：金色 */
+      --bg1: #fefce8; --bg2: #ecfdf5; /* 背景漸層（v5：由後台「活動」設定） */
     }
+    body.loading-theme #mainTitle, body.loading-theme #noticeBoard, body.loading-theme #inputSection { visibility: hidden; }
 
     body { 
       text-align: center; font-family: "微軟正黑體", sans-serif; 
       /* 加入米黃到淺綠的漸層背景，增添開學新氣象 */
-      background: linear-gradient(135deg, #fefce8 0%, #ecfdf5 100%); 
+      background: linear-gradient(135deg, var(--bg1) 0%, var(--bg2) 100%); 
       margin: 0; 
       overscroll-behavior-y: auto; 
       display: flex; flex-direction: column; align-items: center; justify-content: flex-start; 
@@ -45,7 +47,7 @@
     #noticeBoard {
       width: 85%; max-width: 400px; margin-bottom: 15px; padding: 12px 15px;
       background-color: #ffffff; border: 2px dashed var(--main-color); border-radius: 12px;
-      color: #15803d; font-size: 14px; line-height: 1.6; display: none;
+      color: var(--main-dark); font-size: 14px; line-height: 1.6; display: none;
       box-shadow: 0 4px 6px rgba(0,0,0,0.05);
     }
 
@@ -55,7 +57,7 @@
     .progress-bar {
       width: 0%; height: 100%;
       /* 綠色斜紋 */
-      background: repeating-linear-gradient(45deg, var(--main-color), var(--main-color) 10px, #22c55e 10px, #22c55e 20px);
+      background: repeating-linear-gradient(45deg, var(--main-color), var(--main-color) 10px, var(--accent-color) 10px, var(--accent-color) 20px);
       transition: width 0.5s ease; animation: stripe-move 1s linear infinite;
     }
     @keyframes stripe-move { from { background-position: 0 0; } to { background-position: 28px 0; } }
@@ -153,21 +155,21 @@
     #closeCamBtn { margin-top: 30px; padding: 12px 40px; border-radius: 30px; border: 1px solid white; background: transparent; color: white; font-weight: bold; cursor: pointer; }
   </style>
 </head>
-<body>
+<body class="loading-theme">
 
-  <h2 id="mainTitle">📚 開學季專屬刮刮樂 ✏️</h2>
+  <h2 id="mainTitle">刮刮樂</h2>
   
   <div id="noticeBoard"></div>
 
   <div id="loadingContainer">
-    <div id="statusMessage" style="color:var(--main-dark); font-weight:bold; margin-bottom:8px;">📚 正在為您揭曉開學驚喜...</div>
+    <div id="statusMessage" style="color:var(--main-dark); font-weight:bold; margin-bottom:8px;">🎁 正在為您揭曉驚喜...</div>
     <div class="progress-box"><div id="progressBar" class="progress-bar"></div></div>
   </div>
 
   <div id="errorArea" class="error-msg"></div>
 
   <div id="inputSection">
-    <div style="margin-bottom:15px; font-weight:bold; color:var(--main-color); font-size: 16px;">📚 點擊下方開啟相機，領取開學禮：</div>
+    <div style="margin-bottom:15px; font-weight:bold; color:var(--main-color); font-size: 16px;">📷 點擊下方開啟相機，掃描序號 QR Code：</div>
     <button id="scanBtn" onclick="startCamera()">📷 開啟相機掃描</button>
   </div>
 
@@ -182,12 +184,12 @@
     <a id="rewardLink" href="#" target="_blank"></a>
     <br>
     <button id="revealBtn">直接打開結果 ⚡</button>
-    <button id="nextBtn" onclick="resetForNext()">🔄 抽取下一份祝福</button>
+    <button id="nextBtn" onclick="resetForNext()">🔄 再刮一張</button>
   </div>
 
   <div id="personalHistory">
     <h3>
-      <span>📚 我的開學禮紀錄</span>
+      <span>🎁 我的抽獎紀錄</span>
       <span style="font-size: 11px; color:#94a3b8; cursor:pointer;" onclick="clearHistory()">清除紀錄</span>
     </h3>
     <div id="historyList"></div>
@@ -237,9 +239,38 @@
     let isScanning = false;
     let scratchCount = 0;
     let hasCustomTitle = true;
+    const pageParams = new URLSearchParams(location.search);
+    const CAMPAIGN_ID = pageParams.get('c') || '';
+    const DEMO = pageParams.get('demo') === '1';
+    let THEME = { scratch: '#fbbf24', scratchText: '📚 開學快樂 刮開驚喜', hintText: '👉 刮開圖層，開啟新學期！' };
+    // 依活動套用標題、配色、刮漆文字
+    function shade(hex, f) {
+        const n = parseInt(hex.slice(1), 16), c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => Math.round(v * f));
+        return '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+    }
+    function applyCampaign(c) {
+        document.body.classList.remove('loading-theme');
+        if (!c) return;
+        const t = c.theme || {}, r = document.documentElement.style;
+        if (t.main) { r.setProperty('--main-color', t.main); r.setProperty('--main-dark', shade(t.main, 0.55)); r.setProperty('--success-color', t.main); }
+        if (t.accent) r.setProperty('--accent-color', t.accent);
+        if (t.bg1) r.setProperty('--bg1', t.bg1);
+        if (t.bg2) r.setProperty('--bg2', t.bg2);
+        if (t.scratch) r.setProperty('--scratch-color', t.scratch);
+        THEME = { scratch: t.scratch || THEME.scratch, scratchText: c.scratchText || THEME.scratchText, hintText: c.hintText || THEME.hintText };
+        hint.innerText = THEME.hintText;
+        if (!hasCustomTitle && c.title) { mainTitle.innerText = c.title; document.title = c.title; }
+        if (c.notice) { noticeBoard.innerText = c.notice; noticeBoard.style.display = "block"; } else noticeBoard.style.display = "none";
+        if (wrapper.style.display === "block" && canvas.style.display !== "none" && !firstScratch) resetCanvas();
+    }
     function applyTitle(data) {
+        if (data && data.campaign) return applyCampaign(data.campaign);
+        document.body.classList.remove('loading-theme');
         if (!hasCustomTitle && data && data.title) { mainTitle.innerText = data.title; document.title = data.title; }
     }
+    // 後台預覽：即時收到配色
+    window.addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.type === 'campaign') applyCampaign(e.data.campaign); });
+    setTimeout(() => document.body.classList.remove('loading-theme'), 2500);
     function escHtml(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
     window.onload = function() {
@@ -257,6 +288,7 @@
 
         renderHistory();
         const code = params.get('code');
+        if (DEMO) return startDemo();
         if (code) startLottery(code);
         else showStartUI();
     };
@@ -353,7 +385,7 @@
 
     function showStartUI() {
         inputSection.style.display = "block";
-        fetch(`${GAS_API_URL}?action=getNotice`).then(res => res.json()).then(data => {
+        fetch(`${GAS_API_URL}?action=getNotice&c=${encodeURIComponent(CAMPAIGN_ID)}`).then(res => res.json()).then(data => {
             applyTitle(data);
             if (data.notice) { noticeBoard.innerText = data.notice; noticeBoard.style.display = "block"; }
         });
@@ -362,7 +394,7 @@
     function startLottery(code) {
         startLoading();
         inputSection.style.display = "none";
-        fetch(`${GAS_API_URL}?code=${encodeURIComponent(code)}`)
+        fetch(`${GAS_API_URL}?code=${encodeURIComponent(code)}&c=${encodeURIComponent(CAMPAIGN_ID)}`)
             .then(res => res.json())
             .then(data => {
                 stopLoading();
@@ -430,8 +462,17 @@
         }
     }
 
+    // 後台預覽用：不抽獎，只顯示範例刮刮卡
+    function startDemo() {
+        fetch(`${GAS_API_URL}?action=getNotice&c=${encodeURIComponent(CAMPAIGN_ID)}`).then(res => res.json()).then(data => {
+            applyTitle(data);
+            currentPrizeName = "範例獎品"; prizeUrlData = "";
+            setupScratchCard({ prizeName: "範例獎品", prizeUrl: "", prizeColor: "", result: "new" });
+        });
+    }
+
     function revealPrize() {
-        saveToHistory(currentPrizeName, prizeUrlData);
+        if (!DEMO) saveToHistory(currentPrizeName, prizeUrlData);
         canvas.style.pointerEvents = "none"; 
         canvas.style.opacity = "0"; 
         hint.style.display = "none";
@@ -473,15 +514,16 @@
         
         // 畫上金色的底層
         ctx.globalCompositeOperation = "source-over"; 
-        ctx.fillStyle = "#fbbf24"; 
+        ctx.fillStyle = THEME.scratch; 
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         
         // 在金漆上方寫入「開學季」相關文字浮水印
         ctx.fillStyle = "#9a3412"; // 深橘/棕色字體
-        ctx.font = "bold 26px 微軟正黑體";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText("📚 開學快樂 刮開驚喜", canvas.width / 2, canvas.height / 2 - 10);
+        let fs = 26;
+        do { ctx.font = `bold ${fs}px 微軟正黑體, sans-serif`; fs -= 2; } while (ctx.measureText(THEME.scratchText).width > canvas.width - 24 && fs > 12);
+        ctx.fillText(THEME.scratchText, canvas.width / 2, canvas.height / 2 - 10);
     }
 
     function scratch(e) {

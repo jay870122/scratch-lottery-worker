@@ -10,6 +10,22 @@
   body{margin:0;font-family:"微軟正黑體",system-ui,sans-serif;background:var(--bg);color:#1f2937;font-size:15px}
   header{background:#fff;border-bottom:1px solid var(--line);padding:12px 18px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:5;flex-wrap:wrap}
   header h1{font-size:18px;margin:0;color:var(--g)}
+  #campSel{width:auto;font-weight:700;border-color:#bbf7d0;background:#f0fdf4}
+  .camps{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+  .camp{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff;display:flex;flex-direction:column}
+  .camp .sw{height:54px;display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;font-size:15px;padding:0 10px;text-align:center;text-shadow:0 1px 2px rgba(0,0,0,.25)}
+  .camp .bd{padding:10px 12px;flex:1}.camp .bd b{font-size:15px}
+  .camp .ac{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 12px}.camp .ac button,.camp .ac a{padding:4px 9px;font-size:13px}
+  .camp.cur{outline:3px solid var(--g)}
+  .ed{display:grid;grid-template-columns:1fr 360px;gap:18px;align-items:start}
+  .ed label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px;font-weight:700}
+  .colors{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+  .colors div{text-align:center;font-size:12px;color:var(--muted)}.colors input{height:40px;padding:2px}
+  .presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .presets button{display:flex;align-items:center;gap:6px;font-size:13px;padding:4px 10px;border-radius:999px}
+  .presets i{display:inline-block;width:28px;height:14px;border-radius:7px}
+  .pv{position:sticky;top:80px}.pv iframe{width:360px;height:640px;border:1px solid var(--line);border-radius:22px;background:#fff}
+  @media (max-width:900px){.ed{grid-template-columns:1fr}.pv{position:static}.pv iframe{width:100%;height:560px}}
   nav{display:flex;gap:4px;flex-wrap:wrap}
   nav button{border:0;background:none;padding:8px 12px;border-radius:9px;font:inherit;font-weight:700;color:var(--muted);cursor:pointer}
   nav button.on{background:#ecfdf5;color:var(--g)}
@@ -56,11 +72,12 @@
 <div id="app" hidden>
 <header>
   <h1>🎟️ 刮刮樂後台</h1>
+  <select id="campSel" title="目前管理的活動"></select>
   <nav id="tabs">
-    <button data-t="home" class="on">總覽</button><button data-t="prizes">獎品</button><button data-t="serials">序號</button>
-    <button data-t="rewards">領獎內容</button><button data-t="draws">抽獎紀錄</button><button data-t="settings">公告／設定</button><button data-t="import">從試算表匯入</button>
+    <button data-t="campaigns">🎨 活動</button><button data-t="home" class="on">總覽</button><button data-t="prizes">獎品</button><button data-t="serials">序號</button>
+    <button data-t="rewards">領獎內容</button><button data-t="draws">抽獎紀錄</button><button data-t="import">從試算表匯入</button>
   </nav>
-  <span class="muted" style="margin-left:auto"><a href="/board" target="_blank">📊 看板</a>・<a href="/" target="_blank">刮刮樂頁</a>・<span id="ver"></span></span>
+  <span class="muted" style="margin-left:auto"><a id="lnkBoard" href="/board" target="_blank">📊 看板</a>・<a id="lnkPlay" href="/" target="_blank">刮刮樂頁</a>・<span id="ver"></span></span>
 </header>
 <main>
   <!-- 總覽 -->
@@ -72,7 +89,7 @@
       <div class="stat"><span class="muted">獎品剩餘總數</span><b id="sLeft">–</b></div>
     </div>
     <div class="card" style="margin-top:16px"><h2>獎品狀況</h2><div id="homePrizes"></div></div>
-    <div class="card"><h2>序號批次</h2><div id="homeBatches"></div></div>
+    <div class="card"><h2>這個活動</h2><div id="homeCamp"></div></div>
   </section>
 
   <!-- 獎品 -->
@@ -90,12 +107,12 @@
   <section data-p="serials" hidden>
     <div class="card">
       <h2>產生新序號</h2>
-      <div class="row"><input id="genCount" type="number" min="1" max="5000" value="100" style="width:110px"><span>組，開頭</span><input id="genPrefix" value="LINE" style="width:110px"><span>活動名稱</span><input id="genBatch" class="grow" placeholder="例如：聖誕季抽獎"><button class="pri" id="genBtn">產生</button></div>
+      <div class="row"><input id="genCount" type="number" min="1" max="5000" value="100" style="width:110px"><span>組，開頭</span><input id="genPrefix" value="LINE" style="width:110px"><span class="grow muted">（會加到目前選取的活動）</span><button class="pri" id="genBtn">產生</button></div>
       <p class="muted">產生後可下載 CSV（含刮刮樂網址），拿去做 QR Code。</p>
     </div>
     <div class="card">
       <h2>序號列表 <span class="muted" id="serTotal"></span></h2>
-      <div class="row"><input id="serQ" class="grow" placeholder="搜尋序號"><select id="serBatch" style="width:auto"></select><select id="serStatus" style="width:auto"><option value="">全部</option><option value="unused">未使用</option><option value="used">已使用</option></select>
+      <div class="row"><input id="serQ" class="grow" placeholder="搜尋序號"><select id="serStatus" style="width:auto"><option value="">全部</option><option value="unused">未使用</option><option value="used">已使用</option></select>
         <button id="serExport">下載 CSV</button><button class="danger" id="serDel">刪除列表中「未使用」的序號</button></div>
       <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>序號</th><th>狀態</th><th>抽中</th><th class="hide-m">活動</th><th class="hide-m">使用時間</th></tr></thead><tbody id="serRows"></tbody></table></div>
       <div class="row" style="margin-top:8px"><button id="serMore" hidden>載入更多</button></div>
@@ -123,27 +140,47 @@
   <section data-p="draws" hidden>
     <div class="card">
       <h2>抽獎紀錄 <span class="muted" id="drTotal"></span></h2>
-      <div class="row"><input id="drQ" class="grow" placeholder="搜尋序號或獎品"><a class="btn" href="/admin/api/draws/export">下載 CSV</a></div>
+      <div class="row"><input id="drQ" class="grow" placeholder="搜尋序號或獎品"><button id="drExport">下載 CSV</button></div>
       <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>時間</th><th>序號</th><th>獎品</th><th class="hide-m">領獎內容</th><th></th></tr></thead><tbody id="drRows"></tbody></table></div>
       <div class="row" style="margin-top:8px"><button id="drMore" hidden>載入更多</button></div>
     </div>
   </section>
 
-  <!-- 設定 -->
-  <section data-p="settings" hidden>
-    <div class="card">
-      <h2>公告／設定</h2>
-      <label class="muted">頁面標題（網址加 ?title=... 可另外指定）</label><input id="stTitle">
-      <label class="muted" style="display:block;margin-top:12px">公告（顯示在刮刮樂頁上方，可換行）</label><textarea id="stNotice" style="font-family:inherit;font-size:15px"></textarea>
-      <label class="muted" style="display:block;margin-top:12px">保底獎（所有獎品都抽完時發這個；可在「領獎內容」為它準備內容）</label><input id="stFallback">
-      <div class="row" style="margin-top:12px"><button class="pri" id="stSave">儲存</button></div>
+  <!-- 活動 -->
+  <section data-p="campaigns" hidden>
+    <div class="card" id="campListCard">
+      <div class="row"><h2 style="margin:0">活動</h2><span class="grow"></span><button class="pri" id="campNew">＋ 新增活動</button></div>
+      <p class="muted">每個活動有自己的標題、配色、公告、獎品、序號和領獎內容。客人掃序號時會自動進到序號所屬的活動。沒帶序號直接打開刮刮樂頁時，顯示「預設活動」（或網址加 <span class="code">?c=活動編號</span> 指定）。</p>
+      <div class="camps" id="campList"></div>
+    </div>
+    <div class="card" id="campEdit" hidden>
+      <div class="row"><h2 style="margin:0" id="ceTitle">編輯活動</h2><span class="grow"></span><button id="ceBack">← 回活動列表</button></div>
+      <div class="ed" style="margin-top:8px">
+        <div>
+          <label>活動名稱（後台用）</label><input id="ceName" maxlength="40" placeholder="例如：聖誕節抽獎">
+          <label>刮刮樂頁標題</label><input id="ceTitleIn" maxlength="60" placeholder="例如：🎄 聖誕專屬刮刮樂 🎁">
+          <label>公告（顯示在標題下方，可換行）</label><textarea id="ceNotice" style="font-family:inherit;font-size:15px;min-height:80px"></textarea>
+          <label>刮漆上的文字</label><input id="ceScratch" maxlength="30" placeholder="例如：🎄 聖誕快樂 刮開驚喜">
+          <label>刮漆上的提示</label><input id="ceHint" maxlength="30" placeholder="例如：👉 刮開看看聖誕禮物！">
+          <label>配色</label>
+          <div class="colors">
+            <div><input type="color" id="cMain">主色</div><div><input type="color" id="cAccent">強調色</div><div><input type="color" id="cBg1">背景 1</div><div><input type="color" id="cBg2">背景 2</div><div><input type="color" id="cScratch">刮漆</div>
+          </div>
+          <div class="presets" id="presets"></div>
+          <label>保底獎（所有獎品抽完時發這個）</label><input id="ceFallback" maxlength="40" placeholder="未中獎">
+          <div id="ceCopyWrap"><label>獎品設定</label><select id="ceCopy"><option value="">從空白開始</option></select></div>
+          <label style="display:flex;align-items:center;gap:8px;color:#1f2937"><input type="checkbox" id="ceActive" style="width:auto"> 啟用（停用後此活動的序號不能再抽）</label>
+          <div class="row" style="margin-top:14px"><button class="pri" id="ceSave">儲存</button><span class="err" id="ceErr" style="margin:0"></span></div>
+        </div>
+        <div class="pv"><div class="muted" style="margin-bottom:6px">預覽（改了會即時更新；刮刮看不會真的抽獎）</div><iframe id="cePreview" title="預覽"></iframe></div>
+      </div>
     </div>
   </section>
 
   <!-- 匯入 -->
   <section data-p="import" hidden>
     <div class="card" style="counter-reset:st">
-      <h2>從 Google 試算表搬資料</h2>
+      <h2>從 Google 試算表搬資料 → <span id="imCamp" style="color:var(--o)"></span></h2>
       <p class="muted" style="margin-top:0">在試算表點左上角全選（或選取範圍）→ 複製 → 貼到下面對應的框。標題列會自動略過，重複的資料不會重複匯入。<b>請依 1→3 的順序匯入</b>（紀錄要最後，才能把領獎內容標成已發送給對應序號）。</p>
       <div class="step"><h3>「序號」工作表（A 序號、B 狀態、C 網址、D 活動）</h3><textarea id="imSerials"></textarea><div class="row" style="margin-top:6px"><button class="pri" data-im="serials">匯入序號</button><span class="muted" data-res="serials"></span></div></div>
       <div class="step"><h3>「領獎」工作表（A 獎項、B 內容、C 已發送）</h3><textarea id="imRewards"></textarea><div class="row" style="margin-top:6px"><button class="pri" data-im="rewards">匯入領獎內容</button><span class="muted" data-res="rewards"></span></div></div>
@@ -160,7 +197,10 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (ms) => ms ? new Date(ms).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : '';
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2400); }
+let CID = Number(localStorage.getItem('scratch_cid')) || 0, CAMPS = [], DEFAULT_ID = 1;
+function adminUrl(path, params = {}) { return path + '?' + new URLSearchParams({ ...params, cid: CID }); }
 async function api(path, opt = {}) {
+  if (path.startsWith('/admin/api/') && CID) path += (path.includes('?') ? '&' : '?') + 'cid=' + CID;
   const r = await fetch(path, { ...opt, headers: { 'Content-Type': 'application/json', ...(opt.headers || {}) } });
   const d = await r.json().catch(() => ({ ok: false, error: '伺服器錯誤' }));
   if (d.login) { showLogin(); throw new Error('請先登入'); }
@@ -177,16 +217,29 @@ $('#loginForm').onsubmit = async (e) => {
 // ----- 分頁 -----
 let tab = 'home';
 $('#tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) go(b.dataset.t); };
-function go(t) {
+function showTab(t) {
   tab = t;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
   document.querySelectorAll('section[data-p]').forEach((s) => (s.hidden = s.dataset.p !== t));
-  ({ home: loadHome, prizes: loadPrizes, serials: () => loadSerials(true), rewards: () => loadRewards(true), draws: () => loadDraws(true), settings: loadSettings, import: () => {} })[t]();
+}
+function go(t) {
+  showTab(t);
+  ({ campaigns: loadCampaigns, home: loadHome, prizes: loadPrizes, serials: () => loadSerials(true), rewards: () => loadRewards(true), draws: () => loadDraws(true), import: () => { $('#imCamp').textContent = OV?.campaign.name || ''; } })[t]();
 }
 
 let OV = null;
-async function overview() { OV = await api('/admin/api/overview'); $('#ver').textContent = 'v' + OV.version; return OV; }
-async function start() { $('#app').hidden = false; await overview(); go(tab); }
+async function overview() { OV = await api('/admin/api/overview'); return OV; }
+async function loadCampList() {
+  const r = await api('/admin/api/campaigns');
+  CAMPS = r.campaigns; DEFAULT_ID = r.defaultId; $('#ver').textContent = 'v' + r.version;
+  if (!CAMPS.some((c) => c.id === CID)) CID = DEFAULT_ID && CAMPS.some((c) => c.id === DEFAULT_ID) ? DEFAULT_ID : CAMPS[0]?.id || 0;
+  localStorage.setItem('scratch_cid', CID);
+  $('#campSel').innerHTML = CAMPS.map((c) => `<option value="${c.id}">${c.active ? '' : '⏸ '}${esc(c.name)}</option>`).join('');
+  $('#campSel').value = CID;
+  $('#lnkPlay').href = '/?c=' + CID; $('#lnkBoard').href = '/board?c=' + CID;
+}
+$('#campSel').onchange = async () => { CID = Number($('#campSel').value); localStorage.setItem('scratch_cid', CID); await loadCampList(); await overview(); go(tab === 'campaigns' ? 'home' : tab); };
+async function start() { $('#app').hidden = false; await loadCampList(); await overview(); go(tab); }
 
 // ----- 總覽 -----
 async function loadHome() {
@@ -198,11 +251,11 @@ async function loadHome() {
     o.prizes.map((p) => `<tr><td><b style="color:${esc(p.color || 'inherit')}">${esc(p.name)}</b>${p.active ? '' : ' <span class="tag">停用</span>'}</td><td class="num">${(p.probability * 100).toFixed(2)}%</td><td class="num">${p.won}</td><td class="num">${p.remaining}</td>
       <td class="num">${p.pool_total ? `<span class="tag ${p.pool_left < p.remaining ? 't-warn' : 't-ok'}">${p.pool_left}／${p.pool_total}</span>` : '<span class="muted">不發內容</span>'}</td></tr>`).join('') + '</tbody></table>' +
     (o.prizes.some((p) => p.pool_total && p.pool_left < p.remaining) ? '<p class="muted">🟠 橘色：領獎內容比剩餘獎品少，之後抽中的人會拿不到內容，請到「領獎內容」補上。</p>' : '') +
-    `<p class="muted">保底獎：<b>${esc(o.settings.fallback || '未中獎')}</b>（所有獎品抽完時發出）</p>`
+    `<p class="muted">保底獎：<b>${esc(o.campaign.fallback || '未中獎')}</b>（所有獎品抽完時發出，可在「🎨 活動」修改）</p>`
     : '<p class="muted">還沒有獎品，請到「獎品」新增。</p>';
-  $('#homeBatches').innerHTML = o.batches.length ? '<table><thead><tr><th>活動</th><th class="num">已使用</th><th class="num">總數</th><th></th></tr></thead><tbody>' +
-    o.batches.map((b) => `<tr><td>${esc(b.batch || '(未分類)')}</td><td class="num">${b.used}</td><td class="num">${b.total}</td><td><a class="btn" href="/admin/api/serials/export?batch=${encodeURIComponent(b.batch || '(未分類)')}">下載 CSV</a></td></tr>`).join('') + '</tbody></table>'
-    : '<p class="muted">還沒有序號。</p>';
+  const c = o.campaign;
+  $('#homeCamp').innerHTML = `<p style="margin-top:0"><b>${esc(c.title)}</b> ${c.active ? '<span class="tag t-ok">進行中</span>' : '<span class="tag">已停用</span>'} ${c.id === DEFAULT_ID ? '<span class="tag">預設活動</span>' : ''}</p>
+    <div class="row"><a class="btn" href="/?c=${c.id}" target="_blank">打開刮刮樂頁</a><a class="btn" href="/board?c=${c.id}" target="_blank">📊 這個活動的看板</a><a class="btn" href="${adminUrl('/admin/api/serials/export')}">下載序號 CSV</a><button onclick="openCampaign(${c.id})">🎨 編輯外觀</button></div>`;
 }
 
 // ----- 獎品 -----
@@ -247,27 +300,23 @@ let serOff = 0;
 async function loadSerials(reset) {
   if (reset) {
     serOff = 0;
-    const cur = $('#serBatch').value;
-    $('#serBatch').innerHTML = '<option value="">全部活動</option>' + (OV?.batches || []).map((b) => `<option>${esc(b.batch || '(未分類)')}</option>`).join('');
-    $('#serBatch').value = cur;
   }
-  const p = new URLSearchParams({ q: $('#serQ').value.trim(), batch: $('#serBatch').value, status: $('#serStatus').value, offset: serOff });
+  const p = new URLSearchParams({ q: $('#serQ').value.trim(), status: $('#serStatus').value, offset: serOff });
   const r = await api('/admin/api/serials?' + p);
   const html = r.serials.map((s) => `<tr><td class="code">${esc(s.code)}</td><td>${s.used ? '<span class="tag t-used">已使用</span>' : '<span class="tag t-ok">未使用</span>'}</td><td>${esc(s.prize || '')}</td><td class="hide-m">${esc(s.batch || '')}</td><td class="hide-m muted">${fmt(s.used_at)}</td></tr>`).join('');
   if (reset) $('#serRows').innerHTML = html || '<tr><td class="muted" colspan="5">沒有符合的序號</td></tr>'; else $('#serRows').insertAdjacentHTML('beforeend', html);
   serOff += r.serials.length; $('#serTotal').textContent = '共 ' + r.total + ' 組'; $('#serMore').hidden = serOff >= r.total;
 }
 let serT; $('#serQ').oninput = () => { clearTimeout(serT); serT = setTimeout(() => loadSerials(true), 300); };
-$('#serBatch').onchange = $('#serStatus').onchange = () => loadSerials(true);
+$('#serStatus').onchange = () => loadSerials(true);
 $('#serMore').onclick = () => loadSerials(false);
-$('#serExport').onclick = () => { location.href = '/admin/api/serials/export?' + new URLSearchParams({ batch: $('#serBatch').value, status: $('#serStatus').value === 'unused' ? 'unused' : '' }); };
+$('#serExport').onclick = () => { location.href = adminUrl('/admin/api/serials/export', { status: $('#serStatus').value === 'unused' ? 'unused' : '' }); };
 $('#genBtn').onclick = async () => {
   const b = $('#genBtn'); b.disabled = true;
   try {
-    const batch = $('#genBatch').value.trim();
-    const r = await post('/admin/api/serials/generate', { count: $('#genCount').value, prefix: $('#genPrefix').value, batch });
-    toast('已產生 ' + r.added + ' 組序號'); await overview(); $('#serBatch').value = ''; await loadSerials(true);
-    if (confirm('已產生 ' + r.added + ' 組序號，要下載 CSV 嗎？')) location.href = '/admin/api/serials/export?batch=' + encodeURIComponent(batch || '(未分類)');
+    const r = await post('/admin/api/serials/generate', { count: $('#genCount').value, prefix: $('#genPrefix').value });
+    toast('已產生 ' + r.added + ' 組序號'); await overview(); await loadSerials(true);
+    if (confirm('已產生 ' + r.added + ' 組序號，要下載這批的 CSV 嗎？')) location.href = adminUrl('/admin/api/serials/export', { since: r.since });
   } catch (err) { toast(err.message); } finally { b.disabled = false; }
 };
 $('#serDel').onclick = async () => {
@@ -280,7 +329,7 @@ $('#serDel').onclick = async () => {
 // ----- 領獎內容 -----
 let rwOff = 0;
 function prizeOptions(all) {
-  const names = [...new Set([...(OV?.prizes || []).map((p) => p.name), OV?.settings.fallback || '未中獎'])];
+  const names = [...new Set([...(OV?.prizes || []).map((p) => p.name), OV?.campaign.fallback || '未中獎'])];
   return (all ? '<option value="">全部獎品</option>' : '') + names.map((n) => `<option>${esc(n)}</option>`).join('');
 }
 async function loadRewards(reset) {
@@ -319,16 +368,91 @@ async function loadDraws(reset) {
 }
 let drT; $('#drQ').oninput = () => { clearTimeout(drT); drT = setTimeout(() => loadDraws(true), 300); };
 $('#drMore').onclick = () => loadDraws(false);
+$('#drExport').onclick = () => { location.href = adminUrl('/admin/api/draws/export'); };
 $('#drRows').onclick = async (e) => {
   const b = e.target.closest('[data-undo]'); if (!b) return;
   if (!confirm('撤銷序號 ' + b.dataset.s + ' 的抽獎？\n序號會恢復成可再抽一次，獎品數量加回，領獎內容放回池子。')) return;
   try { await post('/admin/api/draws/undo', { id: Number(b.dataset.undo) }); toast('已撤銷'); loadDraws(true); } catch (err) { toast(err.message); }
 };
 
-// ----- 設定 -----
-async function loadSettings() { const o = await overview(); $('#stTitle').value = o.settings.title || ''; $('#stNotice').value = o.settings.notice || ''; $('#stFallback').value = o.settings.fallback || ''; }
-$('#stSave').onclick = async () => {
-  try { await post('/admin/api/settings', { title: $('#stTitle').value, notice: $('#stNotice').value, fallback: $('#stFallback').value.trim() || '未中獎' }); toast('已儲存'); } catch (err) { toast(err.message); }
+// ----- 活動 -----
+const PRESETS = [
+  ['開學綠橘', { main: '#16a34a', accent: '#f97316', bg1: '#fefce8', bg2: '#ecfdf5', scratch: '#fbbf24' }],
+  ['聖誕紅綠', { main: '#b91c1c', accent: '#15803d', bg1: '#fff1f2', bg2: '#ecfdf5', scratch: '#d4af37' }],
+  ['新年紅金', { main: '#dc2626', accent: '#ca8a04', bg1: '#fff7ed', bg2: '#fef2f2', scratch: '#f59e0b' }],
+  ['夏日藍黃', { main: '#0284c7', accent: '#f59e0b', bg1: '#f0f9ff', bg2: '#fefce8', scratch: '#38bdf8' }],
+  ['粉紅甜心', { main: '#db2777', accent: '#8b5cf6', bg1: '#fdf2f8', bg2: '#f5f3ff', scratch: '#f9a8d4' }],
+  ['萬聖紫橘', { main: '#7c3aed', accent: '#ea580c', bg1: '#faf5ff', bg2: '#fff7ed', scratch: '#a3a3a3' }],
+  ['鯊鯊海洋', { main: '#0369a1', accent: '#06b6d4', bg1: '#ecfeff', bg2: '#eff6ff', scratch: '#94a3b8' }],
+];
+$('#presets').innerHTML = PRESETS.map(([n, t], i) => `<button type="button" data-ps="${i}"><i style="background:linear-gradient(90deg,${t.main} 50%,${t.accent} 50%)"></i>${n}</button>`).join('');
+$('#presets').onclick = (e) => { const b = e.target.closest('[data-ps]'); if (!b) return; setColors(PRESETS[b.dataset.ps][1]); sendPreview(); };
+const COLOR_IDS = { main: '#cMain', accent: '#cAccent', bg1: '#cBg1', bg2: '#cBg2', scratch: '#cScratch' };
+function setColors(t) { for (const [k, id] of Object.entries(COLOR_IDS)) $(id).value = t[k]; }
+function getColors() { return Object.fromEntries(Object.entries(COLOR_IDS).map(([k, id]) => [k, $(id).value])); }
+
+async function loadCampaigns() {
+  await loadCampList();
+  $('#campEdit').hidden = true; $('#campListCard').hidden = false;
+  $('#campList').innerHTML = CAMPS.map((c) => `<div class="camp ${c.id === CID ? 'cur' : ''}">
+    <div class="sw" style="background:linear-gradient(135deg,${c.theme.main},${c.theme.accent})">${esc(c.title || c.name)}</div>
+    <div class="bd"><b>${esc(c.name)}</b> <span class="muted">#${c.id}</span><br>
+      ${c.active ? '<span class="tag t-ok">進行中</span>' : '<span class="tag">已停用</span>'} ${c.id === DEFAULT_ID ? '<span class="tag t-warn">預設</span>' : ''}
+      <div class="muted" style="margin-top:6px">序號 ${c.serial_used}／${c.serial_total}・今日 ${c.draw_today} 抽・累計 ${c.draw_total} 抽</div></div>
+    <div class="ac"><button class="pri" data-ca="use" data-id="${c.id}">管理這個活動</button><button data-ca="edit" data-id="${c.id}">🎨 編輯</button>
+      <a class="btn" href="/?c=${c.id}" target="_blank">開啟</a>
+      ${c.id === DEFAULT_ID ? '' : `<button data-ca="default" data-id="${c.id}">設為預設</button>`}
+      ${c.draw_total || c.id === DEFAULT_ID ? '' : `<button class="danger" data-ca="del" data-id="${c.id}">刪除</button>`}</div></div>`).join('') || '<p class="muted">還沒有活動</p>';
+}
+$('#campList').onclick = async (e) => {
+  const b = e.target.closest('[data-ca]'); if (!b) return;
+  const id = Number(b.dataset.id), c = CAMPS.find((x) => x.id === id);
+  try {
+    if (b.dataset.ca === 'use') { CID = id; localStorage.setItem('scratch_cid', CID); await loadCampList(); await overview(); return go('home'); }
+    if (b.dataset.ca === 'edit') return openCampaign(id);
+    if (b.dataset.ca === 'default') { const old = CID; CID = id; await post('/admin/api/campaigns/default', {}); CID = old; toast('已設為預設活動'); return loadCampaigns(); }
+    if (b.dataset.ca === 'del') {
+      if (!confirm(`刪除活動「${c.name}」？\n它的獎品、序號、領獎內容都會一起刪除。`)) return;
+      const old = CID; CID = id; try { await post('/admin/api/campaigns/delete', {}); } finally { CID = old === id ? 0 : old; }
+      toast('已刪除'); return loadCampaigns();
+    }
+  } catch (err) { toast(err.message); }
+};
+let editId = null;
+function openCampaign(id) {
+  if (tab !== 'campaigns') showTab('campaigns');
+  const c = id ? CAMPS.find((x) => x.id === id) : null;
+  editId = c ? c.id : null;
+  $('#campListCard').hidden = true; $('#campEdit').hidden = false; $('#ceErr').textContent = '';
+  $('#ceTitle').textContent = c ? '編輯活動：' + c.name : '新增活動';
+  $('#ceName').value = c?.name || ''; $('#ceTitleIn').value = c?.title || ''; $('#ceNotice').value = c?.notice || '';
+  $('#ceScratch').value = c?.scratch_text || ''; $('#ceHint').value = c?.hint_text || ''; $('#ceFallback').value = c?.fallback || '未中獎';
+  $('#ceActive').checked = c ? !!c.active : true;
+  setColors(c?.theme || PRESETS[1][1]);
+  $('#ceCopyWrap').hidden = !!c;
+  $('#ceCopy').innerHTML = '<option value="">從空白開始</option>' + CAMPS.map((x) => `<option value="${x.id}">複製「${esc(x.name)}」的獎品</option>`).join('');
+  const f = $('#cePreview');
+  f.onload = () => sendPreview();
+  f.src = '/?demo=1&c=' + (c ? c.id : DEFAULT_ID);
+  if (tab === 'campaigns' && !c) $('#ceName').focus();
+}
+function previewData() {
+  return { title: $('#ceTitleIn').value.trim() || $('#ceName').value.trim() || '刮刮樂', notice: $('#ceNotice').value, theme: getColors(),
+    scratchText: $('#ceScratch').value.trim() || '刮開看看', hintText: $('#ceHint').value.trim() || '👉 用手指刮開圖層！' };
+}
+function sendPreview() { try { $('#cePreview').contentWindow.postMessage({ type: 'campaign', campaign: previewData() }, location.origin); } catch {} }
+['#ceName', '#ceTitleIn', '#ceNotice', '#ceScratch', '#ceHint', ...Object.values(COLOR_IDS)].forEach((id) => $(id).addEventListener('input', sendPreview));
+$('#campNew').onclick = () => openCampaign(null);
+$('#ceBack').onclick = () => loadCampaigns();
+$('#ceSave').onclick = async () => {
+  $('#ceErr').textContent = '';
+  try {
+    const r = await api('/admin/api/campaigns', { method: 'POST', body: JSON.stringify({ id: editId, name: $('#ceName').value, title: $('#ceTitleIn').value, notice: $('#ceNotice').value,
+      scratch_text: $('#ceScratch').value, hint_text: $('#ceHint').value, fallback: $('#ceFallback').value, theme: getColors(), active: $('#ceActive').checked,
+      copy_from: editId ? null : $('#ceCopy').value || null }) });
+    toast(editId ? '已儲存' : '已建立活動'); if (!editId) { CID = r.id; localStorage.setItem('scratch_cid', CID); }
+    await loadCampList(); await overview(); loadCampaigns();
+  } catch (err) { $('#ceErr').textContent = err.message; }
 };
 
 // ----- 匯入 -----
@@ -344,7 +468,7 @@ document.querySelectorAll('[data-im]').forEach((b) => (b.onclick = async () => {
 }));
 
 // 啟動：先試著讀資料，401 就顯示登入
-overview().then(() => { $('#app').hidden = false; go('home'); }).catch(() => {});
+loadCampList().then(async () => { await overview(); $('#app').hidden = false; go('home'); }).catch(() => {});
 </script>
 </body>
 </html>
