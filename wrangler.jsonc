@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "scratch-lottery",
+  "name": "scratch-lottery-worker",
   "main": "src/index.js",
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
