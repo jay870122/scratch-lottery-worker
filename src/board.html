@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>📊 刮刮樂即時看板</title>
+<style>
+  :root{--g:#16a34a;--gd:#14532d;--o:#f97316}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"微軟正黑體",system-ui,sans-serif;background:linear-gradient(135deg,#fefce8,#ecfdf5);color:#1f2937;min-height:100vh;padding:24px}
+  h1{margin:0 0 4px;color:var(--g);font-size:26px}
+  .sub{color:#64748b;font-size:13px;margin-bottom:20px}
+  .grid{display:grid;grid-template-columns:280px 1fr;gap:18px;max-width:1100px;margin:0 auto}
+  .card{background:#fff;border-radius:16px;padding:18px 20px;box-shadow:0 6px 20px rgba(0,0,0,.06)}
+  .big{font-size:72px;font-weight:800;color:var(--o);line-height:1}
+  .lbl{color:#64748b;font-weight:700;margin-bottom:10px}
+  .bar{display:grid;grid-template-columns:130px 1fr 48px;gap:10px;align-items:center;margin:8px 0;font-weight:700}
+  .bar .t{height:16px;border-radius:9px;background:#f1f5f9;overflow:hidden}.bar .t i{display:block;height:100%;background:linear-gradient(90deg,var(--g),#22c55e);border-radius:9px;transition:width .6s}
+  .bar .n{text-align:right;color:var(--gd)}
+  table{width:100%;border-collapse:collapse}td{padding:9px 6px;border-bottom:1px solid #f1f5f9}
+  td.c{font-family:ui-monospace,monospace;color:#64748b}td.p{font-weight:700}td.tm{text-align:right;color:#94a3b8}
+  tr.new td{animation:flash 1.6s}@keyframes flash{from{background:#fef3c7}to{background:transparent}}
+  @media (max-width:760px){.grid{grid-template-columns:1fr}.bar{grid-template-columns:100px 1fr 40px}}
+</style>
+</head>
+<body>
+<div style="max-width:1100px;margin:0 auto"><h1>📊 刮刮樂即時看板</h1><div class="sub" id="upd">載入中…</div></div>
+<div class="grid">
+  <div class="card"><div class="lbl">今日抽獎次數</div><div class="big" id="today">–</div>
+    <div class="lbl" style="margin-top:22px">今日各獎項</div><div id="bars"></div></div>
+  <div class="card"><div class="lbl">最新 10 筆</div><table><tbody id="recent"></tbody></table></div>
+</div>
+<script>
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let lastTop = '';
+async function load() {
+  try {
+    const d = await (await fetch('/api?action=getDashboard', { cache: 'no-store' })).json();
+    document.getElementById('today').textContent = d.todayCount;
+    const entries = Object.entries(d.prizeCounts || {}).sort((a, b) => b[1] - a[1]);
+    const max = Math.max(1, ...entries.map((e) => e[1]));
+    document.getElementById('bars').innerHTML = entries.length ? entries.map(([k, v]) => `<div class="bar"><span>${esc(k)}</span><span class="t"><i style="width:${(v / max) * 100}%"></i></span><span class="n">${v}</span></div>`).join('') : '<div style="color:#94a3b8">今天還沒有人抽</div>';
+    const top = d.recentLogs[0] ? d.recentLogs[0].code + d.recentLogs[0].time : '';
+    document.getElementById('recent').innerHTML = d.recentLogs.map((r, i) => `<tr class="${i === 0 && lastTop && top !== lastTop ? 'new' : ''}"><td class="c">${esc(r.code)}</td><td class="p">${esc(r.prize)}</td><td class="tm">${esc(r.time)}</td></tr>`).join('') || '<tr><td style="color:#94a3b8">尚無紀錄</td></tr>';
+    lastTop = top;
+    document.getElementById('upd').textContent = '每 10 秒自動更新・最後更新 ' + new Date().toLocaleTimeString('zh-TW', { hour12: false });
+  } catch { document.getElementById('upd').textContent = '連線失敗，稍後重試…'; }
+}
+load(); setInterval(load, 10000);
+</script>
+</body>
+</html>

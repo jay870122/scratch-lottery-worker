@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>📚 開學季專屬刮刮樂</title>
+  <script src="/jsqr.js"></script>
+  <style>
+    /* ----- 開學季視覺風格 (文具綠 + 活力橘) v4 -----
+       v2: 獎品文字顏色改為可由試算表「獎品」表 D 欄自訂 (prizeColor)，
+           未設定時 fallback 回 --accent-color
+       v3: 領獎內容如果是「一整段含說明文字的禮券內容」(非單純網址)，
+           改為直接印出文字、網址自動轉超連結，不再只顯示單一按鈕
+       v4: 個人紀錄清單裡，同一段禮券說明文字改成可展開「查看內容」，
+           而不是只給一顆直接開連結的「兌換」按鈕 */
+    :root {
+      --main-color: #16a34a;       /* 主色調：文具綠 */
+      --main-dark: #14532d;        /* 深綠色 */
+      --accent-color: #f97316;     /* 強調色：活力橘 */
+      --success-color: #059669;    /* 成功綠 */
+      --bg-color: #fefce8;         /* 背景色：筆記本米黃 */
+      --scratch-color: #fbbf24;    /* 刮漆顏色：金色 */
+    }
+
+    body { 
+      text-align: center; font-family: "微軟正黑體", sans-serif; 
+      /* 加入米黃到淺綠的漸層背景，增添開學新氣象 */
+      background: linear-gradient(135deg, #fefce8 0%, #ecfdf5 100%); 
+      margin: 0; 
+      overscroll-behavior-y: auto; 
+      display: flex; flex-direction: column; align-items: center; justify-content: flex-start; 
+      min-height: 100vh; color: #333; padding-bottom: 50px;
+    }
+    
+    /* 標題樣式調整 */
+    h2 { 
+      color: var(--main-color); 
+      margin: 25px 0 10px 0; 
+      font-size: 26px;
+      text-shadow: 2px 2px 4px rgba(0,0,0,0.1); 
+      font-weight: 800;
+    }
+
+    /* 公告區 */
+    #noticeBoard {
+      width: 85%; max-width: 400px; margin-bottom: 15px; padding: 12px 15px;
+      background-color: #ffffff; border: 2px dashed var(--main-color); border-radius: 12px;
+      color: #15803d; font-size: 14px; line-height: 1.6; display: none;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+    }
+
+    /* 進度條 */
+    #loadingContainer { width: 80%; max-width: 300px; margin: 15px auto; display: none; }
+    .progress-box { width: 100%; height: 18px; background-color: #e0e0e0; border-radius: 10px; border: 2px solid var(--main-dark); overflow: hidden; }
+    .progress-bar {
+      width: 0%; height: 100%;
+      /* 綠色斜紋 */
+      background: repeating-linear-gradient(45deg, var(--main-color), var(--main-color) 10px, #22c55e 10px, #22c55e 20px);
+      transition: width 0.5s ease; animation: stripe-move 1s linear infinite;
+    }
+    @keyframes stripe-move { from { background-position: 0 0; } to { background-position: 28px 0; } }
+
+    /* 掃描啟動區 */
+    #inputSection { 
+      padding: 30px 20px; background: white; width: 85%; max-width: 380px; 
+      border-radius: 15px; border: 2px solid var(--main-color); 
+      box-shadow: 0 8px 25px rgba(22, 163, 74, 0.15); 
+      display: none; box-sizing: border-box; 
+    }
+    #scanBtn { 
+      width: 100%; padding: 15px; background: var(--main-color); color: white; 
+      border: none; border-radius: 10px; font-size: 18px; font-weight: bold; 
+      cursor: pointer; box-shadow: 0 4px 8px rgba(0,0,0,0.2); 
+      transition: background 0.3s;
+    }
+    #scanBtn:hover { background: var(--main-dark); }
+    #scanBtn:active { transform: translateY(2px); box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
+
+    /* 刮刮樂區域 */
+    .wrapper { 
+      position: relative; 
+      width: 300px; height: 150px; 
+      margin: 20px auto; 
+      user-select: none; -webkit-user-select: none;
+      display: none; 
+      border: 6px solid var(--accent-color); border-radius: 18px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+      z-index: 10;
+      background: white;
+    }
+    
+    #prize {
+      font-size: 26px; font-weight: bold; color: var(--accent-color); 
+      text-align: center; line-height: 150px;
+      position: absolute; width: 100%; height: 100%;
+      background: white; border-radius: 12px;
+      overflow: hidden;
+      padding: 0 10px; box-sizing: border-box;
+      white-space: nowrap; text-overflow: ellipsis;
+    }
+
+    #scratchCanvas { 
+      position: absolute; top: 0; left: 0; 
+      border-radius: 12px; z-index: 20; 
+      transition: opacity 0.5s ease; 
+      cursor: crosshair; 
+      pointer-events: auto; 
+    }
+
+    /* 提示動畫 */
+    #hint {
+      position: absolute; top: 75%; left: 0; width: 100%; transform: translateY(-50%);
+      text-align: center; font-size: 16px; color: #fff; font-weight: bold;
+      text-shadow: 1px 1px 4px rgba(0,0,0,0.8);
+      animation: pulse 1.2s infinite; pointer-events: none; z-index: 30;
+    }
+    @keyframes pulse { 0%, 100% { opacity: 1; transform: translateY(-50%) scale(1); } 50% { opacity: 0.8; transform: translateY(-50%) scale(1.05); } }
+
+    /* 操作按鈕 */
+    #actionArea { margin-top: 15px; min-height: 60px; position: relative; z-index: 50; }
+    #rewardText {
+      display: none; text-align: left; margin: 10px auto; padding: 16px 18px;
+      max-width: 320px; background: #fff7ed; border: 2px dashed var(--accent-color);
+      border-radius: 12px; font-size: 14px; line-height: 1.7; color: #7c2d12;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    #rewardText a { color: var(--main-color); font-weight: bold; word-break: break-all; }
+    #rewardLink { display: none; margin: 10px auto; font-size: 16px; color: white; background-color: var(--success-color); padding: 14px 28px; text-decoration: none; border-radius: 50px; font-weight: bold; box-shadow: 0 4px 10px rgba(5, 150, 105, 0.3); }
+    #nextBtn { display: none; margin: 10px auto; padding: 12px 30px; font-size: 17px; background: var(--main-color); color: white; border: none; border-radius: 50px; font-weight: bold; cursor: pointer; box-shadow: 0 4px 10px rgba(22, 163, 74, 0.3); }
+    #revealBtn { margin: 10px auto; padding: 10px 20px; font-size: 15px; border: none; border-radius: 8px; background: #64748b; color: white; font-weight: bold; cursor: pointer; display: none; }
+    .error-msg { color: #dc2626; font-weight: bold; margin: 15px; }
+
+    /* 個人紀錄 */
+    #personalHistory { width: 85%; max-width: 400px; margin-top: 30px; text-align: left; background: white; padding: 15px; border-radius: 15px; border: 1px solid #e2e8f0; box-shadow: 0 4px 15px rgba(0,0,0,0.05); box-sizing: border-box; z-index: 5; }
+    #personalHistory h3 { margin: 0 0 10px 0; color: var(--main-dark); font-size: 18px; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #f1f5f9; padding-bottom: 8px; }
+    .history-item { padding: 12px 0; border-bottom: 1px solid #f1f5f9; display: flex; justify-content: space-between; align-items: center; }
+    .history-item:last-child { border-bottom: none; }
+    .history-prize { font-weight: bold; color: #1e293b; font-size: 16px; }
+    .history-time { font-size: 11px; color: #94a3b8; }
+    .history-link { background: var(--accent-color); color: white; text-decoration: none; padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: bold; }
+    button.history-link { border: none; cursor: pointer; font-family: inherit; }
+    .history-detail {
+      margin-top: 8px; padding: 10px 12px; background: #fff7ed;
+      border: 1px dashed var(--accent-color); border-radius: 8px;
+      font-size: 13px; line-height: 1.6; color: #7c2d12;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .history-detail a { color: var(--main-color); font-weight: bold; word-break: break-all; }
+
+    /* 相機 */
+    #cameraOverlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.95); display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 9999; }
+    #videoPreview { width: 85%; max-width: 400px; border: 3px solid #FFF; border-radius: 15px; }
+    #closeCamBtn { margin-top: 30px; padding: 12px 40px; border-radius: 30px; border: 1px solid white; background: transparent; color: white; font-weight: bold; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+  <h2 id="mainTitle">📚 開學季專屬刮刮樂 ✏️</h2>
+  
+  <div id="noticeBoard"></div>
+
+  <div id="loadingContainer">
+    <div id="statusMessage" style="color:var(--main-dark); font-weight:bold; margin-bottom:8px;">📚 正在為您揭曉開學驚喜...</div>
+    <div class="progress-box"><div id="progressBar" class="progress-bar"></div></div>
+  </div>
+
+  <div id="errorArea" class="error-msg"></div>
+
+  <div id="inputSection">
+    <div style="margin-bottom:15px; font-weight:bold; color:var(--main-color); font-size: 16px;">📚 點擊下方開啟相機，領取開學禮：</div>
+    <button id="scanBtn" onclick="startCamera()">📷 開啟相機掃描</button>
+  </div>
+
+  <div class="wrapper" id="scratchWrapper">
+    <div id="prize"></div>
+    <canvas id="scratchCanvas" width="300" height="150"></canvas>
+    <div id="hint">👉 刮開圖層，開啟新學期！</div>
+  </div>
+
+  <div id="actionArea">
+    <div id="rewardText"></div>
+    <a id="rewardLink" href="#" target="_blank"></a>
+    <br>
+    <button id="revealBtn">直接打開結果 ⚡</button>
+    <button id="nextBtn" onclick="resetForNext()">🔄 抽取下一份祝福</button>
+  </div>
+
+  <div id="personalHistory">
+    <h3>
+      <span>📚 我的開學禮紀錄</span>
+      <span style="font-size: 11px; color:#94a3b8; cursor:pointer;" onclick="clearHistory()">清除紀錄</span>
+    </h3>
+    <div id="historyList"></div>
+  </div>
+
+  <div id="cameraOverlay">
+    <h3 style="color:white; margin-bottom:20px;">請對準 QR Code</h3>
+    <video id="videoPreview" playsinline></video>
+    <canvas id="canvasForScan" style="display:none;"></canvas>
+    <button id="closeCamBtn" onclick="stopCamera()">取消</button>
+  </div>
+
+  <script>
+    // ================= 設定區 (v4) =================
+    // 抽獎 API（Cloudflare Worker，同網址的 /api）
+    const GAS_API_URL = "/api";
+    
+    // 預設標題
+    const DEFAULT_TITLE = "📚 開學季專屬刮刮樂 ✏️";
+    
+    // ========================================
+
+    const canvas = document.getElementById("scratchCanvas");
+    const ctx = canvas.getContext("2d");
+    const prizeDiv = document.getElementById("prize");
+    const rewardLink = document.getElementById("rewardLink");
+    const rewardText = document.getElementById("rewardText");
+    const revealBtn = document.getElementById("revealBtn");
+    const nextBtn = document.getElementById("nextBtn");
+    const hint = document.getElementById("hint");
+    const wrapper = document.getElementById("scratchWrapper");
+    const noticeBoard = document.getElementById("noticeBoard");
+    const loadingContainer = document.getElementById("loadingContainer");
+    const progressBar = document.getElementById("progressBar");
+    const errorArea = document.getElementById("errorArea");
+    const historyList = document.getElementById("historyList");
+    const cameraOverlay = document.getElementById("cameraOverlay");
+    const inputSection = document.getElementById("inputSection");
+    const mainTitle = document.getElementById("mainTitle");
+
+    let prizeUrlData = ""; 
+    let currentPrizeName = "";
+    let progressInterval;
+    let isDrawing = false;
+    let firstScratch = false;
+    let videoStream = null;
+    let isScanning = false;
+    let scratchCount = 0;
+    let hasCustomTitle = true;
+    function applyTitle(data) {
+        if (!hasCustomTitle && data && data.title) { mainTitle.innerText = data.title; document.title = data.title; }
+    }
+    function escHtml(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+    window.onload = function() {
+        // --- 設定標題邏輯 ---
+        const params = new URLSearchParams(window.location.search);
+        // 優先讀取網址中的 title 參數，沒有的話就用預設值
+        const customTitle = params.get('title');
+        if (customTitle) {
+            mainTitle.innerText = customTitle;
+            document.title = customTitle;
+        } else {
+            mainTitle.innerText = DEFAULT_TITLE;
+            hasCustomTitle = false;
+        }
+
+        renderHistory();
+        const code = params.get('code');
+        if (code) startLottery(code);
+        else showStartUI();
+    };
+
+    function saveToHistory(name, url) {
+        if (!name || name === "未中獎") return;
+        let history = JSON.parse(localStorage.getItem('my_lottery_prizes') || '[]');
+        if (url && history.some(item => item.url === url)) return;
+        const now = new Date();
+        const timeStr = `${now.getMonth()+1}/${now.getDate()} ${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}`;
+        history.unshift({ name, url, time: timeStr });
+        if(history.length > 50) history.pop();
+        localStorage.setItem('my_lottery_prizes', JSON.stringify(history));
+        renderHistory();
+    }
+
+    function extractUrl(str) {
+        if (!str) return "";
+        const match = String(str).match(/(https?:\/\/[^\s]+)/);
+        return match ? match[1] : "";
+    }
+
+    function renderHistory() {
+        const history = JSON.parse(localStorage.getItem('my_lottery_prizes') || '[]');
+        if (history.length === 0) {
+            historyList.innerHTML = '<div style="text-align:center; color:#ccc; padding:20px;">尚無紀錄</div>';
+            return;
+        }
+        historyList.innerHTML = history.map((item, idx) => {
+            const raw = item.url || "";
+            const isRich = raw && !isBareUrl(raw);
+            const link = extractUrl(raw);
+            const actionHtml = isRich
+                ? `<button class="history-link" onclick="toggleHistoryDetail(${idx})">查看內容</button>`
+                : (link ? `<a href="${escHtml(link)}" target="_blank" class="history-link">兌換</a>` : '');
+            return `
+            <div class="history-item">
+                <div style="flex:1;">
+                    <div class="history-prize">${escHtml(item.name)}</div>
+                    <div class="history-time">${escHtml(item.time)}</div>
+                    ${isRich ? `<div class="history-detail" id="historyDetail${idx}" style="display:none;">${linkify(raw)}</div>` : ''}
+                </div>
+                ${actionHtml}
+            </div>
+        `;
+        }).join('');
+    }
+
+    function toggleHistoryDetail(idx) {
+        const el = document.getElementById(`historyDetail${idx}`);
+        if (el) el.style.display = (el.style.display === "none") ? "block" : "none";
+    }
+
+    function clearHistory() { if(confirm("確定要清除您的紀錄嗎？")) { localStorage.removeItem('my_lottery_prizes'); renderHistory(); } }
+
+    function startCamera() {
+        isScanning = true;
+        cameraOverlay.style.display = "flex";
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }).then(stream => {
+            videoStream = stream;
+            document.getElementById("videoPreview").srcObject = stream;
+            document.getElementById("videoPreview").play();
+            requestAnimationFrame(tick);
+        }).catch(() => { alert("請開啟相機權限"); stopCamera(); });
+    }
+
+    function stopCamera() {
+        isScanning = false;
+        if (videoStream) { videoStream.getTracks().forEach(t => t.stop()); videoStream = null; }
+        cameraOverlay.style.display = "none";
+    }
+
+    function tick() {
+        if (!isScanning) return;
+        const video = document.getElementById("videoPreview");
+        if (video.readyState === video.HAVE_ENOUGH_DATA) {
+            const sc = document.getElementById("canvasForScan");
+            sc.height = video.videoHeight; sc.width = video.videoWidth;
+            const scCtx = sc.getContext("2d");
+            scCtx.drawImage(video, 0, 0, sc.width, sc.height);
+            const qr = jsQR(scCtx.getImageData(0, 0, sc.width, sc.height).data, sc.width, sc.height);
+            if (qr) {
+                stopCamera(); 
+                try {
+                    const url = new URL(qr.data);
+                    const code = url.searchParams.get("code");
+                    startLottery(code || qr.data);
+                } catch(e) { startLottery(qr.data); }
+                return;
+            }
+        }
+        requestAnimationFrame(tick);
+    }
+
+    function showStartUI() {
+        inputSection.style.display = "block";
+        fetch(`${GAS_API_URL}?action=getNotice`).then(res => res.json()).then(data => {
+            applyTitle(data);
+            if (data.notice) { noticeBoard.innerText = data.notice; noticeBoard.style.display = "block"; }
+        });
+    }
+
+    function startLottery(code) {
+        startLoading();
+        inputSection.style.display = "none";
+        fetch(`${GAS_API_URL}?code=${encodeURIComponent(code)}`)
+            .then(res => res.json())
+            .then(data => {
+                stopLoading();
+                applyTitle(data);
+              if (data.notice) {
+                noticeBoard.innerText = data.notice;
+                noticeBoard.style.display = "block";
+            }
+                if (data.status === "error") { 
+                    errorArea.innerText = `❌ ${data.message}`; 
+                    inputSection.style.display = "block"; 
+                    return; 
+                }
+                currentPrizeName = data.prizeName;
+                prizeUrlData = data.prizeUrl || "";
+                if (data.result === "played") saveToHistory(data.prizeName, data.prizeUrl);
+                setupScratchCard(data);
+            })
+            .catch(() => { stopLoading(); errorArea.innerText = "連線失敗"; inputSection.style.display = "block"; });
+    }
+
+    // 判斷 prizeUrl 是「單純網址」還是「含說明文字的完整禮券內容」，
+    // 是純網址就顯示原本的綠色按鈕；是一整段文字(含網址)就直接把文字印出來，
+    // 網址部分自動轉成可點擊連結 (解決「禮券序號/兌換說明要直接顯示文字」的需求)。
+    function isBareUrl(str) {
+        return /^https?:\/\/\S+$/.test(str.trim());
+    }
+    function linkify(text) {
+        return escHtml(text).replace(/(https?:\/\/[^\s<&]+)/g, url => `<a href="${url}" target="_blank" rel="noopener">${url}</a>`);
+    }
+    function renderReward(url) {
+        rewardLink.style.display = "none";
+        rewardText.style.display = "none";
+        if (!url) return;
+        if (isBareUrl(url)) {
+            rewardLink.href = url;
+            rewardLink.style.display = "inline-block";
+        } else {
+            rewardText.innerHTML = linkify(url);
+            rewardText.style.display = "block";
+        }
+    }
+
+    function setupScratchCard(data) {
+        inputSection.style.display = "none";
+        wrapper.style.display = "block";
+        prizeDiv.innerText = data.prizeName;
+        // 顏色跟隨試算表「獎品」表 D 欄設定；沒填就用預設的 --accent-color
+        prizeDiv.style.color = data.prizeColor ? data.prizeColor : "";
+        
+        let btnText = "👉 點我前往領取";
+        if (data.prizeName.includes("點數")) btnText = "👉 領取點數";
+        else if (data.prizeName.includes("折")) btnText = "👉 領取優惠卷";
+        rewardLink.innerText = btnText;
+
+        if (data.result === "played") {
+             errorArea.innerHTML = "<small style='color:#ea580c'>⚠️ 此項目已兌換過：</small>";
+             canvas.style.display = "none"; hint.style.display = "none"; revealBtn.style.display = "none"; 
+             nextBtn.style.display = "inline-block";
+             renderReward(prizeUrlData);
+        } else {
+             revealBtn.style.display = "inline-block";
+             resetCanvas(); 
+             initScratchEvents(); 
+        }
+    }
+
+    function revealPrize() {
+        saveToHistory(currentPrizeName, prizeUrlData);
+        canvas.style.pointerEvents = "none"; 
+        canvas.style.opacity = "0"; 
+        hint.style.display = "none";
+        setTimeout(() => {
+            canvas.style.display = "none"; 
+            revealBtn.style.display = "none";
+            nextBtn.style.display = "inline-block";
+            renderReward(prizeUrlData);
+        }, 300);
+    }
+
+    function resetForNext() {
+        wrapper.style.display = "none"; rewardLink.style.display = "none"; rewardText.style.display = "none";
+        nextBtn.style.display = "none"; revealBtn.style.display = "none"; errorArea.innerText = "";
+        canvas.style.pointerEvents = "auto";
+        canvas.style.opacity = "1";
+        
+        // 保留 title 參數，但移除 code 參數
+        const url = new URL(window.location.href);
+        url.searchParams.delete('code');
+        window.history.replaceState({}, document.title, url.toString());
+        
+        showStartUI();
+    }
+
+    function startLoading() {
+        loadingContainer.style.display = "block"; progressBar.style.width = "0%";
+        let width = 0; progressInterval = setInterval(() => {
+            if (width < 85) width += Math.random() * 2; else width += Math.random() * 0.1;
+            progressBar.style.width = width + "%";
+        }, 200);
+    }
+    function stopLoading() { clearInterval(progressInterval); progressBar.style.width = "100%"; setTimeout(() => loadingContainer.style.display = "none", 500); }
+    
+    function resetCanvas() {
+        firstScratch = false; scratchCount = 0;
+        canvas.style.display = "block"; canvas.style.opacity = "1"; canvas.style.pointerEvents = "auto"; 
+        hint.style.display = "block";
+        
+        // 畫上金色的底層
+        ctx.globalCompositeOperation = "source-over"; 
+        ctx.fillStyle = "#fbbf24"; 
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        
+        // 在金漆上方寫入「開學季」相關文字浮水印
+        ctx.fillStyle = "#9a3412"; // 深橘/棕色字體
+        ctx.font = "bold 26px 微軟正黑體";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("📚 開學快樂 刮開驚喜", canvas.width / 2, canvas.height / 2 - 10);
+    }
+
+    function scratch(e) {
+        e.preventDefault(); if (!isDrawing) return;
+        if (!firstScratch) { hint.style.display = "none"; firstScratch = true; }
+        const r = canvas.getBoundingClientRect();
+        
+        let clientX = e.clientX; let clientY = e.clientY;
+        if (e.touches && e.touches.length > 0) { clientX = e.touches[0].clientX; clientY = e.touches[0].clientY; }
+        const x = clientX - r.left; const y = clientY - r.top;
+        
+        // 清除刮開的部分
+        ctx.globalCompositeOperation = "destination-out"; 
+        ctx.beginPath(); 
+        ctx.arc(x, y, 15, 0, Math.PI * 2); 
+        ctx.fill();
+        
+        scratchCount++;
+        if (scratchCount % 5 === 0) checkPercent(); 
+    }
+
+    function checkPercent() {
+        const w = canvas.width; const h = canvas.height;
+        const d = ctx.getImageData(0, 0, w, h).data; 
+        let cleared = 0;
+        const step = 32; 
+        for (let i = 3; i < d.length; i += step) { if (d[i] === 0) cleared++; }
+        
+        const total = (w * h * 4) / step;
+        if ((cleared / total) * 100 > 70) revealPrize();
+    }
+
+    function initScratchEvents() {
+        canvas.addEventListener("mousedown", () => isDrawing = true);
+        window.addEventListener("mouseup", () => isDrawing = false);
+        canvas.addEventListener("mousemove", scratch);
+        canvas.addEventListener("touchstart", (e) => { isDrawing = true; e.preventDefault(); }, { passive: false });
+        window.addEventListener("touchend", () => isDrawing = false);
+        canvas.addEventListener("touchmove", scratch, { passive: false });
+        revealBtn.onclick = revealPrize;
+    }
+  </script>
+</body>
+</html>

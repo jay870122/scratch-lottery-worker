@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>刮刮樂後台</title>
+<style>
+  :root{--g:#16a34a;--gd:#14532d;--o:#f97316;--line:#e5e7eb;--muted:#6b7280;--bg:#f6f7f9}
+  *{box-sizing:border-box}[hidden]{display:none!important}
+  body{margin:0;font-family:"微軟正黑體",system-ui,sans-serif;background:var(--bg);color:#1f2937;font-size:15px}
+  header{background:#fff;border-bottom:1px solid var(--line);padding:12px 18px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:5;flex-wrap:wrap}
+  header h1{font-size:18px;margin:0;color:var(--g)}
+  nav{display:flex;gap:4px;flex-wrap:wrap}
+  nav button{border:0;background:none;padding:8px 12px;border-radius:9px;font:inherit;font-weight:700;color:var(--muted);cursor:pointer}
+  nav button.on{background:#ecfdf5;color:var(--g)}
+  main{max-width:1100px;margin:0 auto;padding:18px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:16px}
+  .card h2{font-size:17px;margin:0 0 12px}
+  .muted{color:var(--muted);font-size:13px}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .stat{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+  .stat b{display:block;font-size:28px;color:var(--o)}
+  button,.btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 13px;font:inherit;cursor:pointer;color:#1f2937;text-decoration:none;display:inline-block}
+  button.pri,.btn.pri{background:var(--g);border-color:var(--g);color:#fff;font-weight:700}
+  button.danger{color:#dc2626;border-color:#fecaca}
+  button:disabled{opacity:.5;cursor:default}
+  input,select,textarea{font:inherit;border:1px solid var(--line);border-radius:9px;padding:7px 10px;background:#fff;width:100%}
+  textarea{min-height:120px;font-family:ui-monospace,monospace;font-size:13px}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #f1f2f4;vertical-align:middle}
+  th{font-size:12px;color:var(--muted);font-weight:700}
+  td.num,th.num{text-align:right}
+  td b{white-space:nowrap}
+  .code{font-family:ui-monospace,monospace;font-size:13px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .row>*{flex:none}.grow{flex:1!important;min-width:140px}
+  .tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:#f1f5f9;color:#475569}
+  .t-ok{background:#ecfdf5;color:#047857}.t-used{background:#f1f5f9;color:#64748b}.t-warn{background:#fff7ed;color:#c2410c}
+  .pz input{padding:5px 8px}.pz td{padding:5px 4px}
+  .pz .nm{min-width:150px}.pz .w{width:100px}.pz .c{width:44px;padding:2px;height:34px}
+  .clip{max-width:380px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 18px;border-radius:999px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none;z-index:99}
+  #toast.on{opacity:1}
+  .err{color:#dc2626;font-weight:700;margin-top:8px}
+  #login{max-width:340px;margin:12vh auto}
+  .step{counter-increment:st;margin-bottom:18px}.step h3{font-size:15px;margin:0 0 6px}.step h3::before{content:counter(st) ". ";color:var(--o)}
+  @media (max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}main{padding:12px}.hide-m{display:none}}
+</style>
+</head>
+<body>
+<div id="login" class="card" hidden>
+  <h2>🔐 刮刮樂後台</h2>
+  <form id="loginForm"><input id="pw" type="password" placeholder="管理密碼" autocomplete="current-password"><div class="row" style="margin-top:10px"><button class="pri">登入</button></div><div class="err" id="loginErr"></div></form>
+</div>
+
+<div id="app" hidden>
+<header>
+  <h1>🎟️ 刮刮樂後台</h1>
+  <nav id="tabs">
+    <button data-t="home" class="on">總覽</button><button data-t="prizes">獎品</button><button data-t="serials">序號</button>
+    <button data-t="rewards">領獎內容</button><button data-t="draws">抽獎紀錄</button><button data-t="settings">公告／設定</button><button data-t="import">從試算表匯入</button>
+  </nav>
+  <span class="muted" style="margin-left:auto"><a href="/board" target="_blank">📊 看板</a>・<a href="/" target="_blank">刮刮樂頁</a>・<span id="ver"></span></span>
+</header>
+<main>
+  <!-- 總覽 -->
+  <section data-p="home">
+    <div class="stats">
+      <div class="stat"><span class="muted">今日抽獎</span><b id="sToday">–</b></div>
+      <div class="stat"><span class="muted">累計抽獎</span><b id="sDraws">–</b></div>
+      <div class="stat"><span class="muted">序號已用／總數</span><b id="sSerial">–</b></div>
+      <div class="stat"><span class="muted">獎品剩餘總數</span><b id="sLeft">–</b></div>
+    </div>
+    <div class="card" style="margin-top:16px"><h2>獎品狀況</h2><div id="homePrizes"></div></div>
+    <div class="card"><h2>序號批次</h2><div id="homeBatches"></div></div>
+  </section>
+
+  <!-- 獎品 -->
+  <section data-p="prizes" hidden>
+    <div class="card">
+      <h2>獎品設定</h2>
+      <p class="muted" style="margin-top:0">抽獎方式與原本相同：由上往下累加機率，抽到哪個區間就是哪個獎；剩餘數量 0 的獎品會跳過。機率總和不足 100% 時，剩下的機率歸「最後一個還有庫存的獎品」。所有獎品都抽完時發「保底獎」（在「公告／設定」設定）。</p>
+      <div style="overflow-x:auto"><table class="pz"><thead><tr><th>排序</th><th>獎品名稱</th><th class="num">機率 %</th><th class="num">剩餘</th><th>文字顏色</th><th class="hide-m">領獎內容</th><th>啟用</th><th></th></tr></thead><tbody id="pzRows"></tbody></table></div>
+      <div class="row" style="margin-top:10px"><button id="pzAdd">＋ 新增獎品</button><span class="grow"></span><span id="pzSum" class="tag"></span><button class="pri" id="pzSave">儲存獎品</button></div>
+      <div class="err" id="pzErr"></div>
+    </div>
+  </section>
+
+  <!-- 序號 -->
+  <section data-p="serials" hidden>
+    <div class="card">
+      <h2>產生新序號</h2>
+      <div class="row"><input id="genCount" type="number" min="1" max="5000" value="100" style="width:110px"><span>組，開頭</span><input id="genPrefix" value="LINE" style="width:110px"><span>活動名稱</span><input id="genBatch" class="grow" placeholder="例如：聖誕季抽獎"><button class="pri" id="genBtn">產生</button></div>
+      <p class="muted">產生後可下載 CSV（含刮刮樂網址），拿去做 QR Code。</p>
+    </div>
+    <div class="card">
+      <h2>序號列表 <span class="muted" id="serTotal"></span></h2>
+      <div class="row"><input id="serQ" class="grow" placeholder="搜尋序號"><select id="serBatch" style="width:auto"></select><select id="serStatus" style="width:auto"><option value="">全部</option><option value="unused">未使用</option><option value="used">已使用</option></select>
+        <button id="serExport">下載 CSV</button><button class="danger" id="serDel">刪除列表中「未使用」的序號</button></div>
+      <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>序號</th><th>狀態</th><th>抽中</th><th class="hide-m">活動</th><th class="hide-m">使用時間</th></tr></thead><tbody id="serRows"></tbody></table></div>
+      <div class="row" style="margin-top:8px"><button id="serMore" hidden>載入更多</button></div>
+    </div>
+  </section>
+
+  <!-- 領獎內容 -->
+  <section data-p="rewards" hidden>
+    <div class="card">
+      <h2>新增領獎內容</h2>
+      <p class="muted" style="margin-top:0">抽中某個獎品時，會從這裡依序發出一筆「還沒發送」的內容（網址或一整段禮券說明文字）。一筆只會發給一個人。</p>
+      <div class="row"><span>獎品</span><select id="rwPrize" style="width:auto"></select></div>
+      <textarea id="rwText" style="margin-top:8px" placeholder="每行一筆，例如：&#10;https://u.lin.ee/xxxx&#10;https://u.lin.ee/yyyy&#10;（多行的說明文字：從試算表複製儲存格貼上即可，會自動辨識）"></textarea>
+      <div class="row" style="margin-top:8px"><button class="pri" id="rwAdd">加入</button></div>
+    </div>
+    <div class="card">
+      <h2>內容池 <span class="muted" id="rwTotal"></span></h2>
+      <div class="row"><select id="rwFPrize" style="width:auto"></select><select id="rwFStatus" style="width:auto"><option value="">全部</option><option value="unsent">未發送</option><option value="sent">已發送</option></select><span class="grow"></span><button class="danger" id="rwDel">刪除列表中「未發送」的內容</button></div>
+      <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>獎品</th><th>內容</th><th>狀態</th><th class="hide-m">序號</th></tr></thead><tbody id="rwRows"></tbody></table></div>
+      <div class="row" style="margin-top:8px"><button id="rwMore" hidden>載入更多</button></div>
+    </div>
+  </section>
+
+  <!-- 抽獎紀錄 -->
+  <section data-p="draws" hidden>
+    <div class="card">
+      <h2>抽獎紀錄 <span class="muted" id="drTotal"></span></h2>
+      <div class="row"><input id="drQ" class="grow" placeholder="搜尋序號或獎品"><a class="btn" href="/admin/api/draws/export">下載 CSV</a></div>
+      <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>時間</th><th>序號</th><th>獎品</th><th class="hide-m">領獎內容</th><th></th></tr></thead><tbody id="drRows"></tbody></table></div>
+      <div class="row" style="margin-top:8px"><button id="drMore" hidden>載入更多</button></div>
+    </div>
+  </section>
+
+  <!-- 設定 -->
+  <section data-p="settings" hidden>
+    <div class="card">
+      <h2>公告／設定</h2>
+      <label class="muted">頁面標題（網址加 ?title=... 可另外指定）</label><input id="stTitle">
+      <label class="muted" style="display:block;margin-top:12px">公告（顯示在刮刮樂頁上方，可換行）</label><textarea id="stNotice" style="font-family:inherit;font-size:15px"></textarea>
+      <label class="muted" style="display:block;margin-top:12px">保底獎（所有獎品都抽完時發這個；可在「領獎內容」為它準備內容）</label><input id="stFallback">
+      <div class="row" style="margin-top:12px"><button class="pri" id="stSave">儲存</button></div>
+    </div>
+  </section>
+
+  <!-- 匯入 -->
+  <section data-p="import" hidden>
+    <div class="card" style="counter-reset:st">
+      <h2>從 Google 試算表搬資料</h2>
+      <p class="muted" style="margin-top:0">在試算表點左上角全選（或選取範圍）→ 複製 → 貼到下面對應的框。標題列會自動略過，重複的資料不會重複匯入。<b>請依 1→3 的順序匯入</b>（紀錄要最後，才能把領獎內容標成已發送給對應序號）。</p>
+      <div class="step"><h3>「序號」工作表（A 序號、B 狀態、C 網址、D 活動）</h3><textarea id="imSerials"></textarea><div class="row" style="margin-top:6px"><button class="pri" data-im="serials">匯入序號</button><span class="muted" data-res="serials"></span></div></div>
+      <div class="step"><h3>「領獎」工作表（A 獎項、B 內容、C 已發送）</h3><textarea id="imRewards"></textarea><div class="row" style="margin-top:6px"><button class="pri" data-im="rewards">匯入領獎內容</button><span class="muted" data-res="rewards"></span></div></div>
+      <div class="step"><h3>「抽獎紀錄」工作表（A 序號、B 獎品、C 網址、D 時間）</h3><textarea id="imDraws"></textarea><div class="row" style="margin-top:6px"><button class="pri" data-im="draws">匯入抽獎紀錄</button><span class="muted" data-res="draws"></span></div></div>
+      <p class="muted">獎品與公告請到「獎品」「公告／設定」直接設定。</p>
+    </div>
+  </section>
+</main>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (ms) => ms ? new Date(ms).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : '';
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2400); }
+async function api(path, opt = {}) {
+  const r = await fetch(path, { ...opt, headers: { 'Content-Type': 'application/json', ...(opt.headers || {}) } });
+  const d = await r.json().catch(() => ({ ok: false, error: '伺服器錯誤' }));
+  if (d.login) { showLogin(); throw new Error('請先登入'); }
+  if (!r.ok || d.ok === false) throw new Error(d.error || '發生錯誤');
+  return d;
+}
+const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) });
+function showLogin() { $('#app').hidden = true; $('#login').hidden = false; $('#pw').focus(); }
+$('#loginForm').onsubmit = async (e) => {
+  e.preventDefault(); $('#loginErr').textContent = '';
+  try { await post('/admin/login', { password: $('#pw').value }); $('#login').hidden = true; start(); } catch (err) { $('#loginErr').textContent = err.message; }
+};
+
+// ----- 分頁 -----
+let tab = 'home';
+$('#tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) go(b.dataset.t); };
+function go(t) {
+  tab = t;
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
+  document.querySelectorAll('section[data-p]').forEach((s) => (s.hidden = s.dataset.p !== t));
+  ({ home: loadHome, prizes: loadPrizes, serials: () => loadSerials(true), rewards: () => loadRewards(true), draws: () => loadDraws(true), settings: loadSettings, import: () => {} })[t]();
+}
+
+let OV = null;
+async function overview() { OV = await api('/admin/api/overview'); $('#ver').textContent = 'v' + OV.version; return OV; }
+async function start() { $('#app').hidden = false; await overview(); go(tab); }
+
+// ----- 總覽 -----
+async function loadHome() {
+  const o = await overview();
+  $('#sToday').textContent = o.draws.today; $('#sDraws').textContent = o.draws.total;
+  $('#sSerial').textContent = o.serials.used + '／' + o.serials.total;
+  $('#sLeft').textContent = o.prizes.filter((p) => p.active).reduce((a, p) => a + p.remaining, 0);
+  $('#homePrizes').innerHTML = o.prizes.length ? '<table><thead><tr><th>獎品</th><th class="num">機率</th><th class="num">已抽出</th><th class="num">剩餘</th><th class="num">領獎內容（未發／全部）</th></tr></thead><tbody>' +
+    o.prizes.map((p) => `<tr><td><b style="color:${esc(p.color || 'inherit')}">${esc(p.name)}</b>${p.active ? '' : ' <span class="tag">停用</span>'}</td><td class="num">${(p.probability * 100).toFixed(2)}%</td><td class="num">${p.won}</td><td class="num">${p.remaining}</td>
+      <td class="num">${p.pool_total ? `<span class="tag ${p.pool_left < p.remaining ? 't-warn' : 't-ok'}">${p.pool_left}／${p.pool_total}</span>` : '<span class="muted">不發內容</span>'}</td></tr>`).join('') + '</tbody></table>' +
+    (o.prizes.some((p) => p.pool_total && p.pool_left < p.remaining) ? '<p class="muted">🟠 橘色：領獎內容比剩餘獎品少，之後抽中的人會拿不到內容，請到「領獎內容」補上。</p>' : '') +
+    `<p class="muted">保底獎：<b>${esc(o.settings.fallback || '未中獎')}</b>（所有獎品抽完時發出）</p>`
+    : '<p class="muted">還沒有獎品，請到「獎品」新增。</p>';
+  $('#homeBatches').innerHTML = o.batches.length ? '<table><thead><tr><th>活動</th><th class="num">已使用</th><th class="num">總數</th><th></th></tr></thead><tbody>' +
+    o.batches.map((b) => `<tr><td>${esc(b.batch || '(未分類)')}</td><td class="num">${b.used}</td><td class="num">${b.total}</td><td><a class="btn" href="/admin/api/serials/export?batch=${encodeURIComponent(b.batch || '(未分類)')}">下載 CSV</a></td></tr>`).join('') + '</tbody></table>'
+    : '<p class="muted">還沒有序號。</p>';
+}
+
+// ----- 獎品 -----
+function pzRow(p = {}) {
+  return `<tr data-id="${p.id || ''}"><td><button type="button" data-mv="-1">↑</button><button type="button" data-mv="1">↓</button></td>
+    <td><input class="nm" value="${esc(p.name || '')}" placeholder="例如：點數1點"></td>
+    <td><input class="w" type="number" step="0.0001" min="0" max="100" value="${p.probability != null ? +(p.probability * 100).toFixed(4) : ''}" style="text-align:right"></td>
+    <td><input class="w" type="number" step="1" min="0" value="${p.remaining ?? 0}" style="text-align:right"></td>
+    <td><input class="c" type="color" value="${esc(p.color || '#f97316')}" data-set="${p.color ? 1 : ''}"><button type="button" data-nocolor title="用預設顏色" style="padding:3px 7px">✕</button></td>
+    <td class="hide-m muted">${p.pool_total != null ? (p.pool_total ? p.pool_left + '／' + p.pool_total : '不發內容') : ''}</td>
+    <td><input type="checkbox" ${p.active === 0 ? '' : 'checked'} style="width:auto"></td>
+    <td><button type="button" class="danger" data-rm>刪除</button></td></tr>`;
+}
+function pzCollect() {
+  return [...document.querySelectorAll('#pzRows tr')].map((tr) => {
+    const [nm, pr, rem, col, act] = tr.querySelectorAll('input');
+    return { id: tr.dataset.id ? Number(tr.dataset.id) : null, name: nm.value.trim(), probability: (Number(pr.value) || 0) / 100, remaining: Number(rem.value) || 0, color: col.dataset.set ? col.value : null, active: act.checked };
+  });
+}
+function pzSum() {
+  const s = pzCollect().filter((p) => p.active).reduce((a, p) => a + p.probability, 0) * 100;
+  const t = $('#pzSum'); t.textContent = '機率總和 ' + s.toFixed(2) + '%';
+  t.className = 'tag ' + (Math.abs(s - 100) < 0.005 ? 't-ok' : 't-warn');
+  t.title = s < 100 ? '不足的部分會歸最後一個有庫存的獎品' : s > 100 ? '超過 100%：排在後面的獎品機率會被壓縮' : '';
+}
+async function loadPrizes() { const o = await overview(); $('#pzRows').innerHTML = o.prizes.map(pzRow).join(''); pzSum(); }
+$('#pzAdd').onclick = () => { $('#pzRows').insertAdjacentHTML('beforeend', pzRow()); pzSum(); };
+$('#pzRows').addEventListener('input', (e) => { if (e.target.type === 'color') e.target.dataset.set = '1'; pzSum(); });
+$('#pzRows').addEventListener('click', (e) => {
+  const tr = e.target.closest('tr'); if (!tr) return;
+  if (e.target.dataset.rm !== undefined) { if (confirm('刪除這個獎品？（已抽出的紀錄不受影響）')) tr.remove(); pzSum(); }
+  if (e.target.dataset.nocolor !== undefined) { const c = tr.querySelector('input[type=color]'); c.dataset.set = ''; c.value = '#f97316'; toast('已改回預設顏色'); }
+  if (e.target.dataset.mv) { const d = Number(e.target.dataset.mv); const sib = d < 0 ? tr.previousElementSibling : tr.nextElementSibling; if (sib) (d < 0 ? sib.before(tr) : sib.after(tr)); }
+});
+$('#pzSave').onclick = async () => {
+  $('#pzErr').textContent = '';
+  try { await post('/admin/api/prizes', { prizes: pzCollect() }); toast('獎品已儲存'); loadPrizes(); } catch (err) { $('#pzErr').textContent = err.message; }
+};
+
+// ----- 序號 -----
+let serOff = 0;
+async function loadSerials(reset) {
+  if (reset) {
+    serOff = 0;
+    const cur = $('#serBatch').value;
+    $('#serBatch').innerHTML = '<option value="">全部活動</option>' + (OV?.batches || []).map((b) => `<option>${esc(b.batch || '(未分類)')}</option>`).join('');
+    $('#serBatch').value = cur;
+  }
+  const p = new URLSearchParams({ q: $('#serQ').value.trim(), batch: $('#serBatch').value, status: $('#serStatus').value, offset: serOff });
+  const r = await api('/admin/api/serials?' + p);
+  const html = r.serials.map((s) => `<tr><td class="code">${esc(s.code)}</td><td>${s.used ? '<span class="tag t-used">已使用</span>' : '<span class="tag t-ok">未使用</span>'}</td><td>${esc(s.prize || '')}</td><td class="hide-m">${esc(s.batch || '')}</td><td class="hide-m muted">${fmt(s.used_at)}</td></tr>`).join('');
+  if (reset) $('#serRows').innerHTML = html || '<tr><td class="muted" colspan="5">沒有符合的序號</td></tr>'; else $('#serRows').insertAdjacentHTML('beforeend', html);
+  serOff += r.serials.length; $('#serTotal').textContent = '共 ' + r.total + ' 組'; $('#serMore').hidden = serOff >= r.total;
+}
+let serT; $('#serQ').oninput = () => { clearTimeout(serT); serT = setTimeout(() => loadSerials(true), 300); };
+$('#serBatch').onchange = $('#serStatus').onchange = () => loadSerials(true);
+$('#serMore').onclick = () => loadSerials(false);
+$('#serExport').onclick = () => { location.href = '/admin/api/serials/export?' + new URLSearchParams({ batch: $('#serBatch').value, status: $('#serStatus').value === 'unused' ? 'unused' : '' }); };
+$('#genBtn').onclick = async () => {
+  const b = $('#genBtn'); b.disabled = true;
+  try {
+    const batch = $('#genBatch').value.trim();
+    const r = await post('/admin/api/serials/generate', { count: $('#genCount').value, prefix: $('#genPrefix').value, batch });
+    toast('已產生 ' + r.added + ' 組序號'); await overview(); $('#serBatch').value = ''; await loadSerials(true);
+    if (confirm('已產生 ' + r.added + ' 組序號，要下載 CSV 嗎？')) location.href = '/admin/api/serials/export?batch=' + encodeURIComponent(batch || '(未分類)');
+  } catch (err) { toast(err.message); } finally { b.disabled = false; }
+};
+$('#serDel').onclick = async () => {
+  const codes = [...document.querySelectorAll('#serRows tr')].filter((tr) => tr.querySelector('.t-ok')).map((tr) => tr.querySelector('.code').textContent);
+  if (!codes.length) return toast('列表中沒有未使用的序號');
+  if (!confirm('刪除目前列表中 ' + codes.length + ' 組「未使用」的序號？（已使用的不會刪）')) return;
+  try { const r = await post('/admin/api/serials/delete', { codes }); toast('已刪除 ' + r.deleted + ' 組'); await overview(); loadSerials(true); } catch (err) { toast(err.message); }
+};
+
+// ----- 領獎內容 -----
+let rwOff = 0;
+function prizeOptions(all) {
+  const names = [...new Set([...(OV?.prizes || []).map((p) => p.name), OV?.settings.fallback || '未中獎'])];
+  return (all ? '<option value="">全部獎品</option>' : '') + names.map((n) => `<option>${esc(n)}</option>`).join('');
+}
+async function loadRewards(reset) {
+  if (reset) {
+    rwOff = 0;
+    const a = $('#rwPrize').value, b = $('#rwFPrize').value;
+    $('#rwPrize').innerHTML = prizeOptions(false); $('#rwFPrize').innerHTML = prizeOptions(true);
+    if (a) $('#rwPrize').value = a; $('#rwFPrize').value = b;
+  }
+  const r = await api('/admin/api/rewards?' + new URLSearchParams({ prize: $('#rwFPrize').value, status: $('#rwFStatus').value, offset: rwOff }));
+  const html = r.rewards.map((x) => `<tr data-id="${x.id}" data-sent="${x.sent_at ? 1 : ''}"><td>${esc(x.prize_name)}</td><td><div class="clip" title="${esc(x.content)}">${esc(x.content)}</div></td><td>${x.sent_at ? '<span class="tag t-used">已發送</span>' : '<span class="tag t-ok">未發送</span>'}</td><td class="hide-m code">${esc(x.serial || '')}</td></tr>`).join('');
+  if (reset) $('#rwRows').innerHTML = html || '<tr><td class="muted" colspan="4">沒有內容</td></tr>'; else $('#rwRows').insertAdjacentHTML('beforeend', html);
+  rwOff += r.rewards.length; $('#rwTotal').textContent = '共 ' + r.total + ' 筆'; $('#rwMore').hidden = rwOff >= r.total;
+}
+$('#rwFPrize').onchange = $('#rwFStatus').onchange = () => loadRewards(true);
+$('#rwMore').onclick = () => loadRewards(false);
+$('#rwAdd').onclick = async () => {
+  if (!$('#rwText').value.trim()) return toast('請貼上內容');
+  try { const r = await post('/admin/api/rewards/import', { prize: $('#rwPrize').value, text: $('#rwText').value }); toast('已加入 ' + r.added + ' 筆'); $('#rwText').value = ''; await overview(); loadRewards(true); } catch (err) { toast(err.message); }
+};
+$('#rwDel').onclick = async () => {
+  const ids = [...document.querySelectorAll('#rwRows tr[data-id]')].filter((tr) => !tr.dataset.sent).map((tr) => Number(tr.dataset.id));
+  if (!ids.length) return toast('列表中沒有未發送的內容');
+  if (!confirm('刪除目前列表中 ' + ids.length + ' 筆「未發送」的內容？')) return;
+  try { const r = await post('/admin/api/rewards/delete', { ids }); toast('已刪除 ' + r.deleted + ' 筆'); await overview(); loadRewards(true); } catch (err) { toast(err.message); }
+};
+
+// ----- 抽獎紀錄 -----
+let drOff = 0;
+async function loadDraws(reset) {
+  if (reset) drOff = 0;
+  const r = await api('/admin/api/draws?' + new URLSearchParams({ q: $('#drQ').value.trim(), offset: drOff }));
+  const html = r.draws.map((d) => `<tr><td class="muted" style="white-space:nowrap">${fmt(d.at)}</td><td class="code">${esc(d.serial)}</td><td><b>${esc(d.prize_name)}</b></td><td class="hide-m"><div class="clip" title="${esc(d.reward || '')}">${esc(d.reward || '')}</div></td><td><button class="danger" data-undo="${d.id}" data-s="${esc(d.serial)}">撤銷</button></td></tr>`).join('');
+  if (reset) $('#drRows').innerHTML = html || '<tr><td class="muted" colspan="5">沒有紀錄</td></tr>'; else $('#drRows').insertAdjacentHTML('beforeend', html);
+  drOff += r.draws.length; $('#drTotal').textContent = '共 ' + r.total + ' 筆'; $('#drMore').hidden = drOff >= r.total;
+}
+let drT; $('#drQ').oninput = () => { clearTimeout(drT); drT = setTimeout(() => loadDraws(true), 300); };
+$('#drMore').onclick = () => loadDraws(false);
+$('#drRows').onclick = async (e) => {
+  const b = e.target.closest('[data-undo]'); if (!b) return;
+  if (!confirm('撤銷序號 ' + b.dataset.s + ' 的抽獎？\n序號會恢復成可再抽一次，獎品數量加回，領獎內容放回池子。')) return;
+  try { await post('/admin/api/draws/undo', { id: Number(b.dataset.undo) }); toast('已撤銷'); loadDraws(true); } catch (err) { toast(err.message); }
+};
+
+// ----- 設定 -----
+async function loadSettings() { const o = await overview(); $('#stTitle').value = o.settings.title || ''; $('#stNotice').value = o.settings.notice || ''; $('#stFallback').value = o.settings.fallback || ''; }
+$('#stSave').onclick = async () => {
+  try { await post('/admin/api/settings', { title: $('#stTitle').value, notice: $('#stNotice').value, fallback: $('#stFallback').value.trim() || '未中獎' }); toast('已儲存'); } catch (err) { toast(err.message); }
+};
+
+// ----- 匯入 -----
+document.querySelectorAll('[data-im]').forEach((b) => (b.onclick = async () => {
+  const k = b.dataset.im, ta = $('#im' + k[0].toUpperCase() + k.slice(1)), out = document.querySelector(`[data-res="${k}"]`);
+  if (!ta.value.trim()) return toast('請先貼上資料');
+  b.disabled = true; out.textContent = '匯入中…';
+  try {
+    const r = await post('/admin/api/' + k + '/import', { text: ta.value });
+    out.textContent = k === 'serials' ? `讀到 ${r.read} 組，新增 ${r.added} 組` : k === 'rewards' ? `新增 ${r.added} 筆` : `讀到 ${r.read} 筆紀錄`;
+    ta.value = ''; await overview(); toast('匯入完成');
+  } catch (err) { out.textContent = '❌ ' + err.message; } finally { b.disabled = false; }
+}));
+
+// 啟動：先試著讀資料，401 就顯示登入
+overview().then(() => { $('#app').hidden = false; go('home'); }).catch(() => {});
+</script>
+</body>
+</html>

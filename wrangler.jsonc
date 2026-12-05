@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "scratch-lottery",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "scratch-lottery", "database_id": "0bde9914-e0c4-4c9e-ac4d-dfa96d14515a", "migrations_dir": "migrations" }
+  ],
+  "vars": {
+    // 序號連結要用哪個網址（留空＝用目前網址）。例如舊的 GitHub Pages：https://mysasa2393.github.io/chgaga/
+    "PLAY_URL": ""
+  }
+  // Secret：ADMIN_PASSWORD（npx wrangler secret put ADMIN_PASSWORD）
+}
