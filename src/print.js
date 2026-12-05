@@ -10,7 +10,8 @@ export const DEFAULT_PRINT = {
   showCode: true, // QR 下方印序號
   headerSize: 'L',
   footerSize: 'M',
-  orient: 'portrait', // portrait 直印 / landscape 橫印（整張轉 90 度）
+  orient: 'portrait', // portrait 直印 / landscape 三欄橫式 / rotate 直版整張轉 90 度（卡片高度＝紙寬）
+  flip: false,        // rotate 時改轉另一邊
   scale: 100,         // 整體縮放 %（30～100），紙長跟著變短
 };
 
@@ -23,7 +24,8 @@ export function cleanPrint(p) {
   if (typeof p?.showCode === 'boolean') o.showCode = p.showCode;
   if (['S', 'M', 'L'].includes(p?.headerSize)) o.headerSize = p.headerSize;
   if (['S', 'M', 'L'].includes(p?.footerSize)) o.footerSize = p.footerSize;
-  if (['portrait', 'landscape'].includes(p?.orient)) o.orient = p.orient;
+  if (['portrait', 'landscape', 'rotate'].includes(p?.orient)) o.orient = p.orient;
+  if (typeof p?.flip === 'boolean') o.flip = p.flip;
   if (Number(p?.scale) >= 30 && Number(p?.scale) <= 100) o.scale = Math.round(Number(p.scale));
   return o;
 }
@@ -42,8 +44,9 @@ function qrSvg(text) {
  */
 export function printPage({ campaign, cfg, tickets, playUrl, autoPrint, demo }) {
   const w = cfg.width, inner0 = { 80: 72, 58: 48, 48: 44 }[w] || 72; // 可列印寬度
-  const land = cfg.orient === 'landscape';
-  const inner = inner0 * (cfg.scale || 100) / 100; // 整體縮放：字、QR、間距一起縮
+  const land = cfg.orient === 'landscape', rot = cfg.orient === 'rotate';
+  // 整體縮放：字、QR、間距一起縮；直版轉 90 度時會自動縮到卡片高度＝紙寬，不用縮放
+  const inner = rot ? inner0 : inner0 * (cfg.scale || 100) / 100;
   // 直印：大小依紙寬；橫印：卡片高度＝紙寬，文字與 QR 依卡片高度縮放
   const qrMm = land ? { S: 0.62, M: 0.74, L: 0.84 }[cfg.qr] * inner : { S: 0.48, M: 0.62, L: 0.78 }[cfg.qr] * inner;
   const hSize = (land ? { S: 0.07, M: 0.08, L: 0.092 } : { S: 0.075, M: 0.09, L: 0.105 })[cfg.headerSize] * inner;
@@ -57,9 +60,15 @@ export function printPage({ campaign, cfg, tickets, playUrl, autoPrint, demo }) 
     <div class="qb"><div class="qr">${qrSvg(playUrl + sep + 'code=' + encodeURIComponent(code))}</div>
     ${cfg.showCode ? `<div class="code">${esc(code)}</div>` : ''}</div>
     ${cfg.footer.trim() ? `<div class="f">${lines(cfg.footer)}</div>` : ''}`;
-    return land ? `<section class="t"><div class="card">${parts}</div></section>` : `<section class="t">${parts}</section>`;
+    return land ? `<section class="t"><div class="card">${parts}</div></section>`
+      : rot ? `<section class="t"><div class="rcard">${parts}</div></section>` : `<section class="t">${parts}</section>`;
   }).join('');
-  const landCss = !land ? '' : `
+  // 直版轉 90 度：用直書排版（字側躺）而不是 transform，列印時不會被分頁切掉
+  const rotCss = !rot ? '' : `
+  .t{padding:2mm ${side.toFixed(2)}mm}
+  .rcard{${cfg.flip ? 'writing-mode:sideways-lr' : 'writing-mode:vertical-rl;text-orientation:sideways'};inline-size:${inner}mm;text-align:center;margin:0 auto}
+  .rcard .qr svg{margin-block:1mm;margin-inline:auto}`;
+  const landCss = !land ? rotCss : `
   .t{position:relative;padding:0}
   .card{position:absolute;top:3mm;left:${(side + inner).toFixed(2)}mm;height:${inner}mm;transform-origin:0 0;transform:rotate(90deg);
     display:flex;align-items:center;gap:3mm;white-space:nowrap}
@@ -95,8 +104,13 @@ export function printPage({ campaign, cfg, tickets, playUrl, autoPrint, demo }) 
   // 依票券實際高度設定紙張長度，讓每張印完就切紙、不會多吐白紙
   function fit(){
     var h=0;
-    // 橫印：卡片轉 90 度後，原本的寬度變成紙的長度
-    document.querySelectorAll('.card').forEach(function(c){var len=c.offsetWidth+3*96/25.4*2;c.parentNode.style.height=len+'px';});
+    var MM=96/25.4;
+    // 三欄橫式：卡片轉 90 度後，原本的寬度變成紙的長度
+    document.querySelectorAll('.card').forEach(function(c){var len=c.offsetWidth+3*MM*2;c.parentNode.style.height=len+'px';});
+    // 直版轉 90 度：卡片原本的高度（現在是左右寬）縮到剛好等於可列印寬度
+    document.querySelectorAll('.rcard').forEach(function(c){
+      c.style.zoom=1; var s=${inner}*MM/c.offsetWidth; c.style.zoom=s;
+    });
     document.querySelectorAll('.t').forEach(function(t){h=Math.max(h,t.getBoundingClientRect().height);});
     var mm=Math.ceil(h*25.4/96)+2;
     document.getElementById('pageSize').textContent='@page { size: ${w}mm '+mm+'mm; margin: 0; }';
