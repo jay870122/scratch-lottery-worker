@@ -11,6 +11,7 @@ export const DEFAULT_PRINT = {
   headerSize: 'L',
   footerSize: 'M',
   orient: 'portrait', // portrait 直印 / landscape 橫印（整張轉 90 度）
+  scale: 100,         // 整體縮放 %（30～100），紙長跟著變短
 };
 
 export function cleanPrint(p) {
@@ -23,6 +24,7 @@ export function cleanPrint(p) {
   if (['S', 'M', 'L'].includes(p?.headerSize)) o.headerSize = p.headerSize;
   if (['S', 'M', 'L'].includes(p?.footerSize)) o.footerSize = p.footerSize;
   if (['portrait', 'landscape'].includes(p?.orient)) o.orient = p.orient;
+  if (Number(p?.scale) >= 30 && Number(p?.scale) <= 100) o.scale = Math.round(Number(p.scale));
   return o;
 }
 export function parsePrint(s) { try { return cleanPrint(JSON.parse(s || '{}')); } catch { return { ...DEFAULT_PRINT }; } }
@@ -39,26 +41,29 @@ function qrSvg(text) {
  * opts.autoPrint：開啟後自動列印；印完回報已列印並關閉視窗
  */
 export function printPage({ campaign, cfg, tickets, playUrl, autoPrint, demo }) {
-  const w = cfg.width, inner = { 80: 72, 58: 48, 48: 44 }[w] || 72; // 可列印寬度
+  const w = cfg.width, inner0 = { 80: 72, 58: 48, 48: 44 }[w] || 72; // 可列印寬度
   const land = cfg.orient === 'landscape';
+  const inner = inner0 * (cfg.scale || 100) / 100; // 整體縮放：字、QR、間距一起縮
   // 直印：大小依紙寬；橫印：卡片高度＝紙寬，文字與 QR 依卡片高度縮放
   const qrMm = land ? { S: 0.62, M: 0.74, L: 0.84 }[cfg.qr] * inner : { S: 0.48, M: 0.62, L: 0.78 }[cfg.qr] * inner;
   const hSize = (land ? { S: 0.07, M: 0.08, L: 0.092 } : { S: 0.075, M: 0.09, L: 0.105 })[cfg.headerSize] * inner;
   const fSize = (land ? { S: 0.06, M: 0.07, L: 0.082 } : { S: 0.055, M: 0.068, L: 0.082 })[cfg.footerSize] * inner;
   const side = (w - inner) / 2;
+  // 每行一個區塊；行首「~」印小一號，空行保留間距
+  const lines = (t) => t.replace(/\s+$/, '').split('\n').map((l) => l.startsWith('~') ? `<div class="sm">${esc(l.slice(1)) || '&nbsp;'}</div>` : `<div>${esc(l) || '&nbsp;'}</div>`).join('');
   const sep = playUrl.includes('?') ? '&' : '?';
   const cards = tickets.map((code) => {
-    const parts = `${cfg.header.trim() ? `<div class="h">${esc(cfg.header)}</div>` : ''}
+    const parts = `${cfg.header.trim() ? `<div class="h">${lines(cfg.header)}</div>` : ''}
     <div class="qb"><div class="qr">${qrSvg(playUrl + sep + 'code=' + encodeURIComponent(code))}</div>
     ${cfg.showCode ? `<div class="code">${esc(code)}</div>` : ''}</div>
-    ${cfg.footer.trim() ? `<div class="f">${esc(cfg.footer)}</div>` : ''}`;
+    ${cfg.footer.trim() ? `<div class="f">${lines(cfg.footer)}</div>` : ''}`;
     return land ? `<section class="t"><div class="card">${parts}</div></section>` : `<section class="t">${parts}</section>`;
   }).join('');
   const landCss = !land ? '' : `
   .t{position:relative;padding:0}
   .card{position:absolute;top:3mm;left:${(side + inner).toFixed(2)}mm;height:${inner}mm;transform-origin:0 0;transform:rotate(90deg);
     display:flex;align-items:center;gap:3mm;white-space:nowrap}
-  .card .h,.card .f{white-space:pre;text-align:center}
+  .card .h,.card .f{white-space:nowrap;text-align:center}
   .card .qr svg{width:${qrMm.toFixed(1)}mm;height:${qrMm.toFixed(1)}mm;margin:0 auto}
   .card .code{margin:1mm 0 0}`;
   return `<!DOCTYPE html><html lang="zh-TW"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -67,12 +72,13 @@ export function printPage({ campaign, cfg, tickets, playUrl, autoPrint, demo }) 
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;background:#fff;color:#000;font-family:"Microsoft JhengHei","微軟正黑體","PingFang TC","Noto Sans TC",sans-serif}
-  .t{width:${w}mm;padding:3mm ${(w - inner) / 2}mm 5mm;text-align:center;break-after:page;page-break-after:always;overflow:hidden}
+  .t{width:${w}mm;padding:${(3 * (cfg.scale || 100) / 100).toFixed(2)}mm ${(w - inner) / 2}mm ${(4 * (cfg.scale || 100) / 100 + 1).toFixed(2)}mm;text-align:center;break-after:page;page-break-after:always;overflow:hidden}
   .t:last-child{break-after:auto;page-break-after:auto}
-  .h{font-size:${hSize.toFixed(2)}mm;font-weight:900;line-height:1.18;white-space:pre-line}
-  .qr svg{width:${qrMm.toFixed(1)}mm;height:${qrMm.toFixed(1)}mm;display:block;margin:2.5mm auto 1mm}
+  .h{font-size:${hSize.toFixed(2)}mm;font-weight:900;line-height:1.18}
+  .h .sm,.f .sm{font-size:.72em}
+  .qr svg{width:${qrMm.toFixed(1)}mm;height:${qrMm.toFixed(1)}mm;display:block;margin:${(2.5 * (cfg.scale || 100) / 100).toFixed(2)}mm auto 1mm}
   .code{font-family:Consolas,"Courier New",monospace;font-size:${(inner * (land ? 0.055 : 0.045)).toFixed(2)}mm;letter-spacing:.2mm;margin-bottom:1.5mm}
-  .f{font-size:${fSize.toFixed(2)}mm;font-weight:800;line-height:1.2;white-space:pre-line;margin-top:1mm}${landCss}
+  .f{font-size:${fSize.toFixed(2)}mm;font-weight:800;line-height:1.2;margin-top:1mm}${landCss}
   .bar{position:sticky;top:0;background:#111827;color:#fff;padding:10px 14px;font:14px system-ui,sans-serif;display:flex;gap:10px;align-items:center;flex-wrap:wrap;z-index:2}
   .bar button{font:inherit;padding:6px 14px;border-radius:8px;border:0;cursor:pointer;background:#16a34a;color:#fff;font-weight:700}
   .bar button.g{background:#374151}
