@@ -96,8 +96,8 @@
   <section data-p="prizes" hidden>
     <div class="card">
       <h2>獎品設定</h2>
-      <p class="muted" style="margin-top:0">抽獎方式與原本相同：由上往下累加機率，抽到哪個區間就是哪個獎；剩餘數量 0 的獎品會跳過。機率總和不足 100% 時，剩下的機率歸「最後一個還有庫存的獎品」。所有獎品都抽完時發「保底獎」（在「公告／設定」設定）。</p>
-      <div style="overflow-x:auto"><table class="pz"><thead><tr><th>排序</th><th>獎品名稱</th><th class="num">機率 %</th><th class="num">剩餘</th><th>文字顏色</th><th class="hide-m">領獎內容</th><th>啟用</th><th></th></tr></thead><tbody id="pzRows"></tbody></table></div>
+      <p class="muted" style="margin-top:0">加權抽獎：每個獎品的機率 ＝ 自己的權重 ÷ 所有「還有庫存」獎品的權重總和。權重不用加起來等於 100，例如 1 和 3 就是 25% 和 75%。某個獎品抽完時，它的機率會按比例分給其他獎品。所有獎品都抽完時發「保底獎」（在「🎨 活動」設定）。</p>
+      <div style="overflow-x:auto"><table class="pz"><thead><tr><th>排序</th><th>獎品名稱</th><th class="num">權重</th><th class="num">目前機率</th><th class="num">剩餘</th><th>文字顏色</th><th class="hide-m">領獎內容</th><th>啟用</th><th></th></tr></thead><tbody id="pzRows"></tbody></table></div>
       <div class="row" style="margin-top:10px"><button id="pzAdd">＋ 新增獎品</button><span class="grow"></span><span id="pzSum" class="tag"></span><button class="pri" id="pzSave">儲存獎品</button></div>
       <div class="err" id="pzErr"></div>
     </div>
@@ -247,8 +247,8 @@ async function loadHome() {
   $('#sToday').textContent = o.draws.today; $('#sDraws').textContent = o.draws.total;
   $('#sSerial').textContent = o.serials.used + '／' + o.serials.total;
   $('#sLeft').textContent = o.prizes.filter((p) => p.active).reduce((a, p) => a + p.remaining, 0);
-  $('#homePrizes').innerHTML = o.prizes.length ? '<table><thead><tr><th>獎品</th><th class="num">機率</th><th class="num">已抽出</th><th class="num">剩餘</th><th class="num">領獎內容（未發／全部）</th></tr></thead><tbody>' +
-    o.prizes.map((p) => `<tr><td><b style="color:${esc(p.color || 'inherit')}">${esc(p.name)}</b>${p.active ? '' : ' <span class="tag">停用</span>'}</td><td class="num">${(p.probability * 100).toFixed(2)}%</td><td class="num">${p.won}</td><td class="num">${p.remaining}</td>
+  $('#homePrizes').innerHTML = o.prizes.length ? '<table><thead><tr><th>獎品</th><th class="num">權重</th><th class="num">目前機率</th><th class="num">已抽出</th><th class="num">剩餘</th><th class="num">領獎內容（未發／全部）</th></tr></thead><tbody>' +
+    o.prizes.map((p, i, all) => `<tr><td><b style="color:${esc(p.color || 'inherit')}">${esc(p.name)}</b>${p.active ? '' : ' <span class="tag">停用</span>'}</td><td class="num">${+Number(p.weight).toFixed(6)}</td><td class="num">${pctText(pctOf(all)[i])}</td><td class="num">${p.won}</td><td class="num">${p.remaining}</td>
       <td class="num">${p.pool_total ? `<span class="tag ${p.pool_left < p.remaining ? 't-warn' : 't-ok'}">${p.pool_left}／${p.pool_total}</span>` : '<span class="muted">不發內容</span>'}</td></tr>`).join('') + '</tbody></table>' +
     (o.prizes.some((p) => p.pool_total && p.pool_left < p.remaining) ? '<p class="muted">🟠 橘色：領獎內容比剩餘獎品少，之後抽中的人會拿不到內容，請到「領獎內容」補上。</p>' : '') +
     `<p class="muted">保底獎：<b>${esc(o.campaign.fallback || '未中獎')}</b>（所有獎品抽完時發出，可在「🎨 活動」修改）</p>`
@@ -262,7 +262,8 @@ async function loadHome() {
 function pzRow(p = {}) {
   return `<tr data-id="${p.id || ''}"><td><button type="button" data-mv="-1">↑</button><button type="button" data-mv="1">↓</button></td>
     <td><input class="nm" value="${esc(p.name || '')}" placeholder="例如：點數1點"></td>
-    <td><input class="w" type="number" step="0.0001" min="0" max="100" value="${p.probability != null ? +(p.probability * 100).toFixed(4) : ''}" style="text-align:right"></td>
+    <td><input class="w" type="number" step="any" min="0" value="${p.weight != null ? +Number(p.weight).toFixed(6) : 1}" style="text-align:right"></td>
+    <td class="num pct" style="white-space:nowrap;font-weight:700"></td>
     <td><input class="w" type="number" step="1" min="0" value="${p.remaining ?? 0}" style="text-align:right"></td>
     <td><input class="c" type="color" value="${esc(p.color || '#f97316')}" data-set="${p.color ? 1 : ''}"><button type="button" data-nocolor title="用預設顏色" style="padding:3px 7px">✕</button></td>
     <td class="hide-m muted">${p.pool_total != null ? (p.pool_total ? p.pool_left + '／' + p.pool_total : '不發內容') : ''}</td>
@@ -272,14 +273,18 @@ function pzRow(p = {}) {
 function pzCollect() {
   return [...document.querySelectorAll('#pzRows tr')].map((tr) => {
     const [nm, pr, rem, col, act] = tr.querySelectorAll('input');
-    return { id: tr.dataset.id ? Number(tr.dataset.id) : null, name: nm.value.trim(), probability: (Number(pr.value) || 0) / 100, remaining: Number(rem.value) || 0, color: col.dataset.set ? col.value : null, active: act.checked };
+    return { id: tr.dataset.id ? Number(tr.dataset.id) : null, name: nm.value.trim(), weight: Number(pr.value) || 0, remaining: Number(rem.value) || 0, color: col.dataset.set ? col.value : null, active: act.checked };
   });
 }
+// 目前機率：只算「啟用、有庫存、權重 > 0」的獎品
+const pctOf = (list) => { const live = (p) => p.active && p.remaining > 0 && p.weight > 0, tot = list.filter(live).reduce((a, p) => a + p.weight, 0); return list.map((p) => (live(p) && tot ? (p.weight / tot) * 100 : 0)); };
+const pctText = (v) => (v === 0 ? '—' : v < 0.01 ? '<0.01%' : v.toFixed(v < 1 ? 3 : 2).replace(/\.?0+$/, '') + '%');
 function pzSum() {
-  const s = pzCollect().filter((p) => p.active).reduce((a, p) => a + p.probability, 0) * 100;
-  const t = $('#pzSum'); t.textContent = '機率總和 ' + s.toFixed(2) + '%';
-  t.className = 'tag ' + (Math.abs(s - 100) < 0.005 ? 't-ok' : 't-warn');
-  t.title = s < 100 ? '不足的部分會歸最後一個有庫存的獎品' : s > 100 ? '超過 100%：排在後面的獎品機率會被壓縮' : '';
+  const list = pzCollect(), pct = pctOf(list);
+  document.querySelectorAll('#pzRows tr').forEach((tr, i) => { const td = tr.querySelector('.pct'); td.textContent = pctText(pct[i]); td.style.color = pct[i] ? '' : 'var(--muted)'; td.title = pct[i] ? '' : '停用、沒有庫存或權重為 0，不會抽到'; });
+  const tot = list.filter((p) => p.active && p.remaining > 0).reduce((a, p) => a + p.weight, 0);
+  const t = $('#pzSum'); t.textContent = '權重合計 ' + +tot.toFixed(6);
+  t.className = 'tag ' + (tot > 0 ? 't-ok' : 't-warn'); t.title = tot > 0 ? '' : '沒有可抽的獎品，所有人都會拿到保底獎';
 }
 async function loadPrizes() { const o = await overview(); $('#pzRows').innerHTML = o.prizes.map(pzRow).join(''); pzSum(); }
 $('#pzAdd').onclick = () => { $('#pzRows').insertAdjacentHTML('beforeend', pzRow()); pzSum(); };

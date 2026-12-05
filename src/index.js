@@ -3,7 +3,7 @@ import BOARD_HTML from './board.html';
 import ADMIN_HTML from './admin.html';
 import JSQR from './vendor/jsqr.min.js.txt'; // jsQR 1.4.0（Apache-2.0，見 vendor/jsqr.LICENSE.txt）
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const TZ = 8 * 3600e3; // 台灣時間
 
 // ---------- 小工具 ----------
@@ -77,16 +77,14 @@ async function drawSerial(db, code) {
   if (!camp || !camp.active) return { error: '此活動已結束', cid };
 
   for (let attempt = 0; attempt < 6; attempt++) {
-    const { results: prizes } = await db.prepare('SELECT id, name, probability, color FROM prizes WHERE campaign_id = ? AND active = 1 AND remaining > 0 ORDER BY sort, id').bind(cid).all();
-    // 與原本相同：依序累加機率，落在誰就是誰；總和不足 1 時剩下的機率歸最後一個有庫存的獎品
+    const { results: prizes } = await db.prepare('SELECT id, name, weight, color FROM prizes WHERE campaign_id = ? AND active = 1 AND remaining > 0 AND weight > 0 ORDER BY sort, id').bind(cid).all();
+    // 加權抽獎：機率 = 權重 ÷ 目前還有庫存的獎品權重總和（某個獎品抽完，它的機率按比例分給其他獎品）
     let pick = null;
-    if (prizes.length) {
-      const r = Math.random();
-      let sum = 0;
-      for (let i = 0; i < prizes.length; i++) {
-        sum += Number(prizes[i].probability) || 0;
-        if (r < sum || i === prizes.length - 1) { pick = prizes[i]; break; }
-      }
+    const total = prizes.reduce((a, p) => a + (Number(p.weight) || 0), 0);
+    if (total > 0) {
+      let r = Math.random() * total;
+      for (const p of prizes) { r -= Number(p.weight) || 0; if (r < 0) { pick = p; break; } }
+      pick = pick || prizes[prizes.length - 1];
     }
     const name = pick ? pick.name : camp.fallback || '未中獎';
     const color = pick ? pick.color : (await db.prepare('SELECT color FROM prizes WHERE campaign_id = ? AND name = ? LIMIT 1').bind(cid, name).first())?.color || null;
@@ -280,8 +278,8 @@ async function handleAdmin(request, env, url) {
     const id = r.meta.last_row_id;
     // 複製另一個活動的獎品設定（不含序號與領獎內容）
     if (body.copy_from) {
-      await db.prepare(`INSERT INTO prizes (name, probability, remaining, color, sort, active, campaign_id)
-        SELECT name, probability, remaining, color, sort, active, ? FROM prizes WHERE campaign_id = ?`).bind(id, Number(body.copy_from)).run();
+      await db.prepare(`INSERT INTO prizes (name, weight, remaining, color, sort, active, campaign_id)
+        SELECT name, weight, remaining, color, sort, active, ? FROM prizes WHERE campaign_id = ?`).bind(id, Number(body.copy_from)).run();
     }
     return json({ ok: true, id });
   }
@@ -322,17 +320,17 @@ async function handleAdmin(request, env, url) {
     const list = Array.isArray(body.prizes) ? body.prizes : [];
     for (const p of list) {
       if (!String(p.name || '').trim()) return json({ ok: false, error: '獎品名稱不能空白' }, 400);
-      const pr = Number(p.probability);
-      if (!(pr >= 0 && pr <= 1)) return json({ ok: false, error: `【${p.name}】機率需在 0%～100%` }, 400);
+      const wt = Number(p.weight);
+      if (!(wt >= 0 && wt <= 1e6)) return json({ ok: false, error: `【${p.name}】權重需為 0 以上的數字` }, 400);
       if (!(Number(p.remaining) >= 0)) return json({ ok: false, error: `【${p.name}】剩餘數量需為 0 以上` }, 400);
     }
     const keep = list.filter((p) => p.id).map((p) => Number(p.id));
     const stmts = [db.prepare('DELETE FROM prizes WHERE campaign_id = ? AND id NOT IN (SELECT value FROM json_each(?))').bind(cid, JSON.stringify(keep))];
     list.forEach((p, i) => {
-      const v = [String(p.name).trim(), Number(p.probability), Math.trunc(Number(p.remaining)), HEX.test(p.color || '') ? p.color : null, i, p.active === false ? 0 : 1];
+      const v = [String(p.name).trim(), Number(p.weight), Math.trunc(Number(p.remaining)), HEX.test(p.color || '') ? p.color : null, i, p.active === false ? 0 : 1];
       stmts.push(p.id
-        ? db.prepare('UPDATE prizes SET name = ?, probability = ?, remaining = ?, color = ?, sort = ?, active = ? WHERE id = ? AND campaign_id = ?').bind(...v, Number(p.id), cid)
-        : db.prepare('INSERT INTO prizes (name, probability, remaining, color, sort, active, campaign_id) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(...v, cid));
+        ? db.prepare('UPDATE prizes SET name = ?, weight = ?, remaining = ?, color = ?, sort = ?, active = ? WHERE id = ? AND campaign_id = ?').bind(...v, Number(p.id), cid)
+        : db.prepare('INSERT INTO prizes (name, weight, remaining, color, sort, active, campaign_id) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(...v, cid));
     });
     await db.batch(stmts);
     return json({ ok: true });
