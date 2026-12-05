@@ -115,12 +115,12 @@
       <p class="muted">會加到目前選取的活動。產生後可下載 CSV（含刮刮樂網址），拿去做 QR Code。</p>
     </div>
     <div class="card">
-      <div class="row"><h2 style="margin:0">🖨️ 列印刮刮卡</h2><span class="muted">熱感出單機（TP805 等 80mm／58mm）</span><span class="grow"></span><button id="prSetup">版面設定</button></div>
+      <div class="row"><h2 style="margin:0">🖨️ 列印刮刮卡</h2><span class="muted">熱感出單機（TP805 等 80／58／48mm）</span><span class="grow"></span><button id="prSetup">版面設定</button></div>
       <div class="row" style="margin-top:12px"><span>產生</span><input id="prCount" type="number" min="1" max="300" value="10" style="width:90px"><span>張新序號並列印，備註</span><input id="prNote" class="grow" maxlength="60" placeholder="選填，例如：門市發放" list="noteList"><button class="pri" id="prNew">🖨️ 產生並列印</button></div>
       <div class="row" style="margin-top:8px"><span>或補印</span><input id="prLimit" type="number" min="1" max="300" value="10" style="width:90px"><span>張「還沒列印、還沒使用」的序號（依上面備註篩選）</span><span class="grow"></span><button id="prOld">🖨️ 列印</button></div>
       <details style="margin-top:10px"><summary class="muted" style="cursor:pointer">如何設定成按了就直接出紙（不跳列印視窗）</summary>
         <ol class="muted" style="margin:8px 0 0;line-height:1.8">
-          <li>Windows「設定 → 印表機」把 <b>TP805</b> 設為<b>預設印表機</b>；在印表機「列印喜好設定」把紙張設成 80mm（或 58mm）、切紙選「每頁切紙／Page End」。</li>
+          <li>Windows「設定 → 印表機」把 <b>TP805</b> 設為<b>預設印表機</b>；在印表機「列印喜好設定」把紙張設成跟實際紙捲一樣的寬度（80／58／48mm）、切紙選「每頁切紙／Page End」。</li>
           <li>對 Chrome 捷徑按右鍵 →「內容」，在「目標」最後加上一個空格和 <span class="code">--kiosk-printing</span>，例如：<br><span class="code">"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk-printing</span></li>
           <li>把 Chrome 全部關掉，用這個捷徑重新打開後台。之後按「列印」就會直接從 TP805 出紙，一張一張切好。</li>
           <li>沒設定也能用：會跳出列印視窗，選 TP805、邊界選「無」再按列印即可。</li>
@@ -189,7 +189,7 @@
           <label>QR 碼上方文字（每行一行，可空行）</label><textarea id="prHeader" style="font-family:inherit;font-size:15px;min-height:110px" placeholder="曼鯊鯊餐坊&#10;開學季&#10;刮刮卡&#10;&#10;立即掃描！&#10;立即刮！&#10;(一次性QR碼)"></textarea>
           <label>QR 碼下方文字</label><textarea id="prFooter" style="font-family:inherit;font-size:15px;min-height:110px" placeholder="大獎：&#10;主餐1元/保溫瓶&#10;掃描有效期限：&#10;2026/09/18"></textarea>
           <div class="row" style="margin-top:8px">
-            <span>紙寬</span><select id="prWidth" style="width:auto"><option value="80">80mm</option><option value="58">58mm</option></select>
+            <span>紙寬</span><select id="prWidth" style="width:auto"><option value="80">80mm</option><option value="58">58mm</option><option value="48">48mm</option></select>
             <span>QR</span><select id="prQr" style="width:auto"><option value="S">小</option><option value="M">中</option><option value="L">大</option></select>
             <span>上方字</span><select id="prHs" style="width:auto"><option value="S">小</option><option value="M">中</option><option value="L">大</option></select>
             <span>下方字</span><select id="prFs" style="width:auto"><option value="S">小</option><option value="M">中</option><option value="L">大</option></select>

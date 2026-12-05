@@ -5,7 +5,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 export const DEFAULT_PRINT = {
   header: '曼鯊鯊餐坊\n刮刮卡\n\n立即掃描！\n立即刮！\n(一次性QR碼)',
   footer: '',
-  width: 80,      // 紙寬 mm：80 或 58
+  width: 80,      // 紙寬 mm：80 / 58 / 48
   qr: 'M',        // QR 大小：S / M / L
   showCode: true, // QR 下方印序號
   headerSize: 'L',
@@ -16,7 +16,7 @@ export function cleanPrint(p) {
   const o = { ...DEFAULT_PRINT };
   if (typeof p?.header === 'string') o.header = p.header.slice(0, 400);
   if (typeof p?.footer === 'string') o.footer = p.footer.slice(0, 400);
-  if ([80, 58].includes(Number(p?.width))) o.width = Number(p.width);
+  if ([80, 58, 48].includes(Number(p?.width))) o.width = Number(p.width);
   if (['S', 'M', 'L'].includes(p?.qr)) o.qr = p.qr;
   if (typeof p?.showCode === 'boolean') o.showCode = p.showCode;
   if (['S', 'M', 'L'].includes(p?.headerSize)) o.headerSize = p.headerSize;
@@ -33,11 +33,11 @@ function qrSvg(text) {
 }
 
 /**
- * 熱感印表機票券頁（80mm／58mm）。每張一頁，印表機驅動設定「每頁切紙」即可一張一張切。
+ * 熱感印表機票券頁（80／58／48mm）。每張一頁，印表機驅動設定「每頁切紙」即可一張一張切。
  * opts.autoPrint：開啟後自動列印；印完回報已列印並關閉視窗
  */
 export function printPage({ campaign, cfg, tickets, playUrl, autoPrint, demo }) {
-  const w = cfg.width, inner = w === 58 ? 48 : 72;
+  const w = cfg.width, inner = { 80: 72, 58: 48, 48: 44 }[w] || 72; // 可列印寬度
   const qrMm = { S: 0.48, M: 0.62, L: 0.78 }[cfg.qr] * inner;
   const hSize = { S: 0.075, M: 0.09, L: 0.105 }[cfg.headerSize] * inner;
   const fSize = { S: 0.055, M: 0.068, L: 0.082 }[cfg.footerSize] * inner;
