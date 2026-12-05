@@ -269,7 +269,11 @@
         if (!hasCustomTitle && data && data.title) { mainTitle.innerText = data.title; document.title = data.title; }
     }
     // 後台預覽：即時收到配色
-    window.addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.type === 'campaign') applyCampaign(e.data.campaign); });
+    window.addEventListener('message', (e) => {
+        if (e.origin !== location.origin || !e.data) return;
+        if (e.data.type === 'campaign') applyCampaign(e.data.campaign);
+        if (e.data.type === 'reset' && DEMO) demoReset();
+    });
     setTimeout(() => document.body.classList.remove('loading-theme'), 2500);
     function escHtml(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
@@ -471,6 +475,15 @@
         });
     }
 
+    // 預覽：把刮刮卡恢復成還沒刮的樣子
+    function demoReset() {
+        isDrawing = false;
+        wrapper.style.display = "block"; rewardLink.style.display = "none"; rewardText.style.display = "none";
+        nextBtn.style.display = "none"; errorArea.innerText = "";
+        revealBtn.style.display = "inline-block";
+        resetCanvas();
+    }
+
     function revealPrize() {
         if (!DEMO) saveToHistory(currentPrizeName, prizeUrlData);
         canvas.style.pointerEvents = "none"; 
@@ -485,6 +498,7 @@
     }
 
     function resetForNext() {
+        if (DEMO) return demoReset();
         wrapper.style.display = "none"; rewardLink.style.display = "none"; rewardText.style.display = "none";
         nextBtn.style.display = "none"; revealBtn.style.display = "none"; errorArea.innerText = "";
         canvas.style.pointerEvents = "auto";

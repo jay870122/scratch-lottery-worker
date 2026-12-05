@@ -24,8 +24,8 @@
   .presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
   .presets button{display:flex;align-items:center;gap:6px;font-size:13px;padding:4px 10px;border-radius:999px}
   .presets i{display:inline-block;width:28px;height:14px;border-radius:7px}
-  .pv{position:sticky;top:80px}.pv iframe{width:360px;height:640px;border:1px solid var(--line);border-radius:22px;background:#fff}
-  @media (max-width:900px){.ed{grid-template-columns:1fr}.pv{position:static}.pv iframe{width:100%;height:560px}}
+  .pv{position:sticky;top:80px;width:360px}.pv iframe{width:360px;height:640px;border:1px solid var(--line);border-radius:22px;background:#fff}
+  @media (max-width:900px){.ed{grid-template-columns:1fr}.pv{position:static;width:auto}.pv iframe{width:100%;height:560px}}
   nav{display:flex;gap:4px;flex-wrap:wrap}
   nav button{border:0;background:none;padding:8px 12px;border-radius:9px;font:inherit;font-weight:700;color:var(--muted);cursor:pointer}
   nav button.on{background:#ecfdf5;color:var(--g)}
@@ -174,7 +174,7 @@
           <label style="display:flex;align-items:center;gap:8px;color:#1f2937"><input type="checkbox" id="ceActive" style="width:auto"> 啟用（停用後此活動的序號不能再抽）</label>
           <div class="row" style="margin-top:14px"><button class="pri" id="ceSave">儲存</button><span class="err" id="ceErr" style="margin:0"></span></div>
         </div>
-        <div class="pv"><div class="muted" style="margin-bottom:6px">預覽（改了會即時更新；刮刮看不會真的抽獎）</div><iframe id="cePreview" title="預覽"></iframe></div>
+        <div class="pv"><div class="row" style="margin-bottom:6px;flex-wrap:nowrap"><span class="muted grow">預覽（改了會即時更新；刮刮看不會真的抽獎）</span><button type="button" id="ceReset" style="padding:4px 10px;font-size:13px">↻ 重新刮</button></div><iframe id="cePreview" title="預覽"></iframe></div>
       </div>
     </div>
   </section>
@@ -461,6 +461,7 @@ function previewData() {
 function sendPreview() { try { $('#cePreview').contentWindow.postMessage({ type: 'campaign', campaign: previewData() }, location.origin); } catch {} }
 ['#ceName', '#ceTitleIn', '#ceNotice', '#ceScratch', '#ceHint', ...Object.values(COLOR_IDS)].forEach((id) => $(id).addEventListener('input', sendPreview));
 $('#campNew').onclick = () => openCampaign(null);
+$('#ceReset').onclick = () => { try { $('#cePreview').contentWindow.postMessage({ type: 'reset' }, location.origin); } catch {} };
 $('#ceBack').onclick = () => loadCampaigns();
 $('#ceSave').onclick = async () => {
   $('#ceErr').textContent = '';
