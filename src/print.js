@@ -10,6 +10,7 @@ export const DEFAULT_PRINT = {
   showCode: true, // QR 下方印序號
   headerSize: 'L',
   footerSize: 'M',
+  orient: 'portrait', // portrait 直印 / landscape 橫印（整張轉 90 度）
 };
 
 export function cleanPrint(p) {
@@ -21,6 +22,7 @@ export function cleanPrint(p) {
   if (typeof p?.showCode === 'boolean') o.showCode = p.showCode;
   if (['S', 'M', 'L'].includes(p?.headerSize)) o.headerSize = p.headerSize;
   if (['S', 'M', 'L'].includes(p?.footerSize)) o.footerSize = p.footerSize;
+  if (['portrait', 'landscape'].includes(p?.orient)) o.orient = p.orient;
   return o;
 }
 export function parsePrint(s) { try { return cleanPrint(JSON.parse(s || '{}')); } catch { return { ...DEFAULT_PRINT }; } }
@@ -38,16 +40,27 @@ function qrSvg(text) {
  */
 export function printPage({ campaign, cfg, tickets, playUrl, autoPrint, demo }) {
   const w = cfg.width, inner = { 80: 72, 58: 48, 48: 44 }[w] || 72; // 可列印寬度
-  const qrMm = { S: 0.48, M: 0.62, L: 0.78 }[cfg.qr] * inner;
-  const hSize = { S: 0.075, M: 0.09, L: 0.105 }[cfg.headerSize] * inner;
-  const fSize = { S: 0.055, M: 0.068, L: 0.082 }[cfg.footerSize] * inner;
+  const land = cfg.orient === 'landscape';
+  // 直印：大小依紙寬；橫印：卡片高度＝紙寬，文字與 QR 依卡片高度縮放
+  const qrMm = land ? { S: 0.62, M: 0.74, L: 0.84 }[cfg.qr] * inner : { S: 0.48, M: 0.62, L: 0.78 }[cfg.qr] * inner;
+  const hSize = (land ? { S: 0.07, M: 0.08, L: 0.092 } : { S: 0.075, M: 0.09, L: 0.105 })[cfg.headerSize] * inner;
+  const fSize = (land ? { S: 0.06, M: 0.07, L: 0.082 } : { S: 0.055, M: 0.068, L: 0.082 })[cfg.footerSize] * inner;
+  const side = (w - inner) / 2;
   const sep = playUrl.includes('?') ? '&' : '?';
-  const cards = tickets.map((code) => `<section class="t">
-    ${cfg.header.trim() ? `<div class="h">${esc(cfg.header)}</div>` : ''}
-    <div class="qr">${qrSvg(playUrl + sep + 'code=' + encodeURIComponent(code))}</div>
-    ${cfg.showCode ? `<div class="code">${esc(code)}</div>` : ''}
-    ${cfg.footer.trim() ? `<div class="f">${esc(cfg.footer)}</div>` : ''}
-  </section>`).join('');
+  const cards = tickets.map((code) => {
+    const parts = `${cfg.header.trim() ? `<div class="h">${esc(cfg.header)}</div>` : ''}
+    <div class="qb"><div class="qr">${qrSvg(playUrl + sep + 'code=' + encodeURIComponent(code))}</div>
+    ${cfg.showCode ? `<div class="code">${esc(code)}</div>` : ''}</div>
+    ${cfg.footer.trim() ? `<div class="f">${esc(cfg.footer)}</div>` : ''}`;
+    return land ? `<section class="t"><div class="card">${parts}</div></section>` : `<section class="t">${parts}</section>`;
+  }).join('');
+  const landCss = !land ? '' : `
+  .t{position:relative;padding:0}
+  .card{position:absolute;top:3mm;left:${(side + inner).toFixed(2)}mm;height:${inner}mm;transform-origin:0 0;transform:rotate(90deg);
+    display:flex;align-items:center;gap:3mm;white-space:nowrap}
+  .card .h,.card .f{white-space:pre;text-align:center}
+  .card .qr svg{width:${qrMm.toFixed(1)}mm;height:${qrMm.toFixed(1)}mm;margin:0 auto}
+  .card .code{margin:1mm 0 0}`;
   return `<!DOCTYPE html><html lang="zh-TW"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>列印刮刮卡｜${esc(campaign.name)}</title>
 <style id="pageSize">@page { size: ${w}mm 150mm; margin: 0; }</style>
@@ -58,8 +71,8 @@ export function printPage({ campaign, cfg, tickets, playUrl, autoPrint, demo }) 
   .t:last-child{break-after:auto;page-break-after:auto}
   .h{font-size:${hSize.toFixed(2)}mm;font-weight:900;line-height:1.18;white-space:pre-line}
   .qr svg{width:${qrMm.toFixed(1)}mm;height:${qrMm.toFixed(1)}mm;display:block;margin:2.5mm auto 1mm}
-  .code{font-family:Consolas,"Courier New",monospace;font-size:${(inner * 0.045).toFixed(2)}mm;letter-spacing:.2mm;margin-bottom:1.5mm}
-  .f{font-size:${fSize.toFixed(2)}mm;font-weight:800;line-height:1.2;white-space:pre-line;margin-top:1mm}
+  .code{font-family:Consolas,"Courier New",monospace;font-size:${(inner * (land ? 0.055 : 0.045)).toFixed(2)}mm;letter-spacing:.2mm;margin-bottom:1.5mm}
+  .f{font-size:${fSize.toFixed(2)}mm;font-weight:800;line-height:1.2;white-space:pre-line;margin-top:1mm}${landCss}
   .bar{position:sticky;top:0;background:#111827;color:#fff;padding:10px 14px;font:14px system-ui,sans-serif;display:flex;gap:10px;align-items:center;flex-wrap:wrap;z-index:2}
   .bar button{font:inherit;padding:6px 14px;border-radius:8px;border:0;cursor:pointer;background:#16a34a;color:#fff;font-weight:700}
   .bar button.g{background:#374151}
@@ -75,7 +88,10 @@ export function printPage({ campaign, cfg, tickets, playUrl, autoPrint, demo }) 
   var codes=${JSON.stringify(demo ? [] : tickets)}, cid=${Number(campaign.id)}, marked=false;
   // 依票券實際高度設定紙張長度，讓每張印完就切紙、不會多吐白紙
   function fit(){
-    var h=0;document.querySelectorAll('.t').forEach(function(t){h=Math.max(h,t.getBoundingClientRect().height);});
+    var h=0;
+    // 橫印：卡片轉 90 度後，原本的寬度變成紙的長度
+    document.querySelectorAll('.card').forEach(function(c){var len=c.offsetWidth+3*96/25.4*2;c.parentNode.style.height=len+'px';});
+    document.querySelectorAll('.t').forEach(function(t){h=Math.max(h,t.getBoundingClientRect().height);});
     var mm=Math.ceil(h*25.4/96)+2;
     document.getElementById('pageSize').textContent='@page { size: ${w}mm '+mm+'mm; margin: 0; }';
   }
