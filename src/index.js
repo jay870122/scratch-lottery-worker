@@ -3,7 +3,8 @@ import BOARD_HTML from './board.html';
 import ADMIN_HTML from './admin.html';
 import JSQR from './vendor/jsqr.min.js.txt'; // jsQR 1.4.0（Apache-2.0，見 vendor/jsqr.LICENSE.txt）
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
+const cleanNote = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
 // 獎品有沒有庫存：勾了「連動領獎內容」就看領獎內容池，否則看剩餘數量
 const IN_STOCK = '(CASE WHEN p.link_pool = 1 THEN EXISTS (SELECT 1 FROM rewards r WHERE r.campaign_id = p.campaign_id AND r.prize_name = p.name AND r.sent_at IS NULL) ELSE p.remaining > 0 END)';
 const TZ = 8 * 3600e3; // 台灣時間
@@ -348,24 +349,27 @@ async function handleAdmin(request, env, url) {
   if (path === '/admin/api/serials' && method === 'GET') {
     await needCampaign();
     const where = ['s.campaign_id = ?'], args = [cid];
-    if (q('q')) { where.push('s.code LIKE ?'); args.push('%' + q('q').toUpperCase() + '%'); }
+    if (q('q')) { where.push('(s.code LIKE ? OR s.note LIKE ?)'); args.push('%' + q('q').toUpperCase() + '%', '%' + q('q') + '%'); }
     if (q('status') === 'used') where.push('s.used = 1');
     if (q('status') === 'unused') where.push('s.used = 0');
+    if (url.searchParams.has('note')) { if (q('note')) { where.push('s.note = ?'); args.push(q('note')); } else where.push('s.note IS NULL'); }
     const w = 'WHERE ' + where.join(' AND ');
-    const { results } = await db.prepare(`SELECT s.code, s.used, s.used_at, (SELECT prize_name FROM draws WHERE serial = s.code) AS prize
+    const { results } = await db.prepare(`SELECT s.code, s.used, s.used_at, s.note, (SELECT prize_name FROM draws WHERE serial = s.code) AS prize
       FROM serials s ${w} ORDER BY s.created_at DESC, s.code LIMIT 300 OFFSET ?`).bind(...args, Number(q('offset')) || 0).all();
     const total = await db.prepare(`SELECT COUNT(*) AS n FROM serials s ${w}`).bind(...args).first();
-    return json({ ok: true, serials: results, total: total.n });
+    const notes = await db.prepare('SELECT note, COUNT(*) AS n, SUM(used) AS used FROM serials WHERE campaign_id = ? GROUP BY note ORDER BY note IS NULL, MAX(created_at) DESC').bind(cid).all();
+    return json({ ok: true, serials: results, total: total.n, notes: notes.results });
   }
   if (path === '/admin/api/serials/import' && method === 'POST') {
     // 每列：序號 [Tab 狀態「已使用」] [其他欄位…]；第一欄不是序號格式的列（例如標題）會略過
     await needCampaign();
-    const now = Date.now(), stmts = [];
+    const now = Date.now(), stmts = [], given = cleanNote(body.note);
     for (const r of parseTable(body.text)) {
       const code = String(r[0] || '').trim();
       if (!/^[A-Za-z0-9_-]{3,64}$/.test(code)) continue;
       const used = r.some((c) => c === '已使用') ? 1 : 0;
-      stmts.push(db.prepare('INSERT INTO serials (code, used, used_at, campaign_id, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(code) DO NOTHING').bind(code, used, used ? now : null, cid, now));
+      const note = given || (r[3] && !/^https?:/i.test(r[3]) ? cleanNote(r[3]) : null); // 試算表 D 欄（活動）當備註
+      stmts.push(db.prepare('INSERT INTO serials (code, used, used_at, campaign_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(code) DO NOTHING').bind(code, used, used ? now : null, cid, note, now));
     }
     const added = await runChunks(db, stmts);
     return json({ ok: true, read: stmts.length, added, skipped: stmts.length - added });
@@ -377,9 +381,17 @@ async function handleAdmin(request, env, url) {
     const prefix = String(body.prefix ?? 'LINE').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
     const now = Date.now(), codes = new Set();
     while (codes.size < count) codes.add(randomCode(prefix));
-    const stmts = [...codes].map((c) => db.prepare('INSERT OR IGNORE INTO serials (code, used, campaign_id, created_at) VALUES (?, 0, ?, ?)').bind(c, cid, now));
+    const note = cleanNote(body.note);
+    const stmts = [...codes].map((c) => db.prepare('INSERT OR IGNORE INTO serials (code, used, campaign_id, note, created_at) VALUES (?, 0, ?, ?, ?)').bind(c, cid, note, now));
     const added = await runChunks(db, stmts);
     return json({ ok: true, added, since: now });
+  }
+  if (path === '/admin/api/serials/note' && method === 'POST') {
+    await needCampaign();
+    const codes = (Array.isArray(body.codes) ? body.codes : []).map(String).slice(0, 5000);
+    const note = cleanNote(body.note);
+    const stmts = codes.map((c) => db.prepare('UPDATE serials SET note = ? WHERE code = ? AND campaign_id = ?').bind(note, c, cid));
+    return json({ ok: true, updated: await runChunks(db, stmts) });
   }
   if (path === '/admin/api/serials/delete' && method === 'POST') {
     await needCampaign();
@@ -392,10 +404,14 @@ async function handleAdmin(request, env, url) {
     const play = env.PLAY_URL || url.origin + '/';
     const where = ['campaign_id = ?'], args = [cid];
     if (q('status') === 'unused') where.push('used = 0');
+    if (q('status') === 'used') where.push('used = 1');
     if (q('since')) { where.push('created_at = ?'); args.push(Number(q('since'))); }
-    const { results } = await db.prepare(`SELECT code, used, used_at FROM serials WHERE ${where.join(' AND ')} ORDER BY created_at, code`).bind(...args).all();
+    if (url.searchParams.has('note')) { if (q('note')) { where.push('note = ?'); args.push(q('note')); } else where.push('note IS NULL'); }
+    if (q('q')) { where.push('(code LIKE ? OR note LIKE ?)'); args.push('%' + q('q').toUpperCase() + '%', '%' + q('q') + '%'); }
+    const { results } = await db.prepare(`SELECT code, used, used_at, note FROM serials WHERE ${where.join(' AND ')} ORDER BY created_at, code`).bind(...args).all();
     const sep = play.includes('?') ? '&' : '?';
-    return csvResponse([['序號', '狀態', '網址', '活動', '使用時間'], ...results.map((r) => [r.code, r.used ? '已使用' : '', play + sep + 'code=' + r.code, c.name, r.used_at ? fmtFull(r.used_at) : ''])], `序號-${c.name}.csv`);
+    const suffix = q('note') ? '-' + q('note') : '';
+    return csvResponse([['序號', '狀態', '網址', '活動', '備註', '使用時間'], ...results.map((r) => [r.code, r.used ? '已使用' : '', play + sep + 'code=' + r.code, c.name, r.note || '', r.used_at ? fmtFull(r.used_at) : ''])], `序號-${c.name}${suffix}.csv`);
   }
 
   // ----- 領獎內容池 -----
@@ -437,16 +453,16 @@ async function handleAdmin(request, env, url) {
   if (path === '/admin/api/draws' && method === 'GET') {
     await needCampaign();
     const where = ['campaign_id = ?'], args = [cid];
-    if (q('q')) { where.push('(serial LIKE ? OR prize_name LIKE ?)'); args.push('%' + q('q') + '%', '%' + q('q') + '%'); }
+    if (q('q')) { where.push('(serial LIKE ? OR prize_name LIKE ? OR serial IN (SELECT code FROM serials WHERE note LIKE ?))'); args.push('%' + q('q') + '%', '%' + q('q') + '%', '%' + q('q') + '%'); }
     const w = 'WHERE ' + where.join(' AND ');
-    const { results } = await db.prepare(`SELECT id, serial, prize_name, reward, at FROM draws ${w} ORDER BY at DESC, id DESC LIMIT 300 OFFSET ?`).bind(...args, Number(q('offset')) || 0).all();
+    const { results } = await db.prepare(`SELECT id, serial, prize_name, reward, at, (SELECT note FROM serials WHERE code = draws.serial) AS note FROM draws ${w} ORDER BY at DESC, id DESC LIMIT 300 OFFSET ?`).bind(...args, Number(q('offset')) || 0).all();
     const total = await db.prepare(`SELECT COUNT(*) AS n FROM draws ${w}`).bind(...args).first();
     return json({ ok: true, draws: results, total: total.n });
   }
   if (path === '/admin/api/draws/export') {
     const c = await needCampaign();
-    const { results } = await db.prepare('SELECT serial, prize_name, reward, at FROM draws WHERE campaign_id = ? ORDER BY at, id').bind(cid).all();
-    return csvResponse([['序號', '獎品', '領獎內容', '時間'], ...results.map((r) => [r.serial, r.prize_name, r.reward || '', fmtFull(r.at)])], `抽獎紀錄-${c.name}.csv`);
+    const { results } = await db.prepare('SELECT serial, prize_name, reward, at, (SELECT note FROM serials WHERE code = draws.serial) AS note FROM draws WHERE campaign_id = ? ORDER BY at, id').bind(cid).all();
+    return csvResponse([['序號', '備註', '獎品', '領獎內容', '時間'], ...results.map((r) => [r.serial, r.note || '', r.prize_name, r.reward || '', fmtFull(r.at)])], `抽獎紀錄-${c.name}.csv`);
   }
   if (path === '/admin/api/draws/import' && method === 'POST') {
     // 每列：序號 Tab 獎品 Tab 網址 Tab 時間（舊「抽獎紀錄」表）；同時把序號標成已使用、對應的領獎內容標成已發送

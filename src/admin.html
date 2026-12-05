@@ -56,6 +56,7 @@
   .pz .nm{min-width:150px}.pz .w{width:100px}.pz .c{width:44px;padding:2px;height:34px}
   .pz .lk{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);margin-top:3px;cursor:pointer;white-space:nowrap}.pz .lk input{width:auto}
   .pz input:disabled{background:#f1f5f9;color:#64748b}
+  .ne{border:0;background:none;padding:2px 4px;cursor:pointer;opacity:.5}.ne:hover{opacity:1}
   .clip{max-width:380px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 18px;border-radius:999px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none;z-index:99}
   #toast.on{opacity:1}
@@ -109,14 +110,15 @@
   <section data-p="serials" hidden>
     <div class="card">
       <h2>產生新序號</h2>
-      <div class="row"><input id="genCount" type="number" min="1" max="5000" value="100" style="width:110px"><span>組，開頭</span><input id="genPrefix" value="LINE" style="width:110px"><span class="grow muted">（會加到目前選取的活動）</span><button class="pri" id="genBtn">產生</button></div>
-      <p class="muted">產生後可下載 CSV（含刮刮樂網址），拿去做 QR Code。</p>
+      <div class="row"><input id="genCount" type="number" min="1" max="5000" value="100" style="width:110px"><span>組，開頭</span><input id="genPrefix" value="LINE" style="width:110px"><span>備註</span><input id="genNote" class="grow" maxlength="60" placeholder="選填，例如：門市發放、IG 抽獎" list="noteList"><button class="pri" id="genBtn">產生</button></div>
+      <datalist id="noteList"></datalist>
+      <p class="muted">會加到目前選取的活動。產生後可下載 CSV（含刮刮樂網址），拿去做 QR Code。</p>
     </div>
     <div class="card">
       <h2>序號列表 <span class="muted" id="serTotal"></span></h2>
-      <div class="row"><input id="serQ" class="grow" placeholder="搜尋序號"><select id="serStatus" style="width:auto"><option value="">全部</option><option value="unused">未使用</option><option value="used">已使用</option></select>
-        <button id="serExport">下載 CSV</button><button class="danger" id="serDel">刪除列表中「未使用」的序號</button></div>
-      <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>序號</th><th>狀態</th><th>抽中</th><th class="hide-m">活動</th><th class="hide-m">使用時間</th></tr></thead><tbody id="serRows"></tbody></table></div>
+      <div class="row"><input id="serQ" class="grow" placeholder="搜尋序號或備註"><select id="serNote" style="width:auto"></select><select id="serStatus" style="width:auto"><option value="">全部</option><option value="unused">未使用</option><option value="used">已使用</option></select>
+        <button id="serExport">下載 CSV</button><button id="serNoteAll">✏️ 修改列表備註</button><button class="danger" id="serDel">刪除列表中「未使用」的序號</button></div>
+      <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>序號</th><th>狀態</th><th>抽中</th><th>備註</th><th class="hide-m">使用時間</th></tr></thead><tbody id="serRows"></tbody></table></div>
       <div class="row" style="margin-top:8px"><button id="serMore" hidden>載入更多</button></div>
     </div>
   </section>
@@ -142,8 +144,8 @@
   <section data-p="draws" hidden>
     <div class="card">
       <h2>抽獎紀錄 <span class="muted" id="drTotal"></span></h2>
-      <div class="row"><input id="drQ" class="grow" placeholder="搜尋序號或獎品"><button id="drExport">下載 CSV</button></div>
-      <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>時間</th><th>序號</th><th>獎品</th><th class="hide-m">領獎內容</th><th></th></tr></thead><tbody id="drRows"></tbody></table></div>
+      <div class="row"><input id="drQ" class="grow" placeholder="搜尋序號、獎品或備註"><button id="drExport">下載 CSV</button></div>
+      <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>時間</th><th>序號</th><th class="hide-m">備註</th><th>獎品</th><th class="hide-m">領獎內容</th><th></th></tr></thead><tbody id="drRows"></tbody></table></div>
       <div class="row" style="margin-top:8px"><button id="drMore" hidden>載入更多</button></div>
     </div>
   </section>
@@ -186,7 +188,7 @@
     <div class="card" style="counter-reset:st">
       <h2>從 Google 試算表搬資料 → <span id="imCamp" style="color:var(--o)"></span></h2>
       <p class="muted" style="margin-top:0">在試算表點左上角全選（或選取範圍）→ 複製 → 貼到下面對應的框。標題列會自動略過，重複的資料不會重複匯入。<b>請依 1→3 的順序匯入</b>（紀錄要最後，才能把領獎內容標成已發送給對應序號）。</p>
-      <div class="step"><h3>「序號」工作表（A 序號、B 狀態、C 網址、D 活動）</h3><textarea id="imSerials"></textarea><div class="row" style="margin-top:6px"><button class="pri" data-im="serials">匯入序號</button><span class="muted" data-res="serials"></span></div></div>
+      <div class="step"><h3>「序號」工作表（A 序號、B 狀態、C 網址、D 活動）</h3><p class="muted" style="margin:0 0 6px">D 欄（活動）會當成備註；也可以在下面指定一個備註套用到全部。</p><textarea id="imSerials"></textarea><input id="imSerialsNote" maxlength="60" placeholder="備註（選填，會覆蓋 D 欄）" style="margin-top:6px"><div class="row" style="margin-top:6px"><button class="pri" data-im="serials">匯入序號</button><span class="muted" data-res="serials"></span></div></div>
       <div class="step"><h3>「領獎」工作表（A 獎項、B 內容、C 已發送）</h3><textarea id="imRewards"></textarea><div class="row" style="margin-top:6px"><button class="pri" data-im="rewards">匯入領獎內容</button><span class="muted" data-res="rewards"></span></div></div>
       <div class="step"><h3>「抽獎紀錄」工作表（A 序號、B 獎品、C 網址、D 時間）</h3><textarea id="imDraws"></textarea><div class="row" style="margin-top:6px"><button class="pri" data-im="draws">匯入抽獎紀錄</button><span class="muted" data-res="draws"></span></div></div>
       <p class="muted">獎品與公告請到「獎品」「公告／設定」直接設定。</p>
@@ -321,20 +323,47 @@ async function loadSerials(reset) {
   if (reset) {
     serOff = 0;
   }
-  const p = new URLSearchParams({ q: $('#serQ').value.trim(), status: $('#serStatus').value, offset: serOff });
-  const r = await api('/admin/api/serials?' + p);
-  const html = r.serials.map((s) => `<tr><td class="code">${esc(s.code)}</td><td>${s.used ? '<span class="tag t-used">已使用</span>' : '<span class="tag t-ok">未使用</span>'}</td><td>${esc(s.prize || '')}</td><td class="hide-m">${esc(s.batch || '')}</td><td class="hide-m muted">${fmt(s.used_at)}</td></tr>`).join('');
+  const r = await api('/admin/api/serials?' + serParams({ offset: serOff }));
+  if (reset) {
+    const cur = $('#serNote').value;
+    $('#serNote').innerHTML = '<option value="*">全部備註</option>' + r.notes.map((n) => `<option value="${n.note == null ? '' : esc(n.note)}">${n.note == null ? '（無備註）' : esc(n.note)}（${n.used}/${n.n}）</option>`).join('');
+    $('#serNote').value = [...$('#serNote').options].some((o) => o.value === cur) ? cur : '*';
+    $('#noteList').innerHTML = r.notes.filter((n) => n.note).map((n) => `<option value="${esc(n.note)}">`).join('');
+  }
+  const html = r.serials.map((s) => `<tr data-code="${esc(s.code)}"><td class="code">${esc(s.code)}</td><td>${s.used ? '<span class="tag t-used">已使用</span>' : '<span class="tag t-ok">未使用</span>'}</td><td>${esc(s.prize || '')}</td>
+    <td><span class="note">${esc(s.note || '')}</span> <button class="ne" data-note="${esc(s.note || '')}" title="修改備註">✏️</button></td><td class="hide-m muted">${fmt(s.used_at)}</td></tr>`).join('');
   if (reset) $('#serRows').innerHTML = html || '<tr><td class="muted" colspan="5">沒有符合的序號</td></tr>'; else $('#serRows').insertAdjacentHTML('beforeend', html);
   serOff += r.serials.length; $('#serTotal').textContent = '共 ' + r.total + ' 組'; $('#serMore').hidden = serOff >= r.total;
 }
+// 目前的篩選條件（列表、匯出、批次改備註共用）
+function serParams(extra = {}) {
+  const p = { q: $('#serQ').value.trim(), status: $('#serStatus').value, ...extra };
+  if ($('#serNote').value !== '*' && $('#serNote').options.length) p.note = $('#serNote').value;
+  return new URLSearchParams(p);
+}
 let serT; $('#serQ').oninput = () => { clearTimeout(serT); serT = setTimeout(() => loadSerials(true), 300); };
-$('#serStatus').onchange = () => loadSerials(true);
+$('#serStatus').onchange = $('#serNote').onchange = () => loadSerials(true);
+$('#serRows').onclick = async (e) => {
+  const b = e.target.closest('.ne'); if (!b) return;
+  const code = b.closest('tr').dataset.code;
+  const v = prompt('序號 ' + code + ' 的備註（留空＝清除）', b.dataset.note);
+  if (v === null) return;
+  try { await post('/admin/api/serials/note', { codes: [code], note: v }); toast('已更新備註'); loadSerials(true); } catch (err) { toast(err.message); }
+};
+$('#serNoteAll').onclick = async () => {
+  const codes = [...document.querySelectorAll('#serRows tr[data-code]')].map((tr) => tr.dataset.code);
+  if (!codes.length) return toast('列表中沒有序號');
+  const more = !$('#serMore').hidden ? '\n（只會改目前已載入的 ' + codes.length + ' 組，要改更多請先按「載入更多」或縮小篩選）' : '';
+  const v = prompt('把列表中 ' + codes.length + ' 組序號的備註改成（留空＝清除）：' + more, '');
+  if (v === null) return;
+  try { const r = await post('/admin/api/serials/note', { codes, note: v }); toast('已更新 ' + r.updated + ' 組'); loadSerials(true); } catch (err) { toast(err.message); }
+};
 $('#serMore').onclick = () => loadSerials(false);
-$('#serExport').onclick = () => { location.href = adminUrl('/admin/api/serials/export', { status: $('#serStatus').value === 'unused' ? 'unused' : '' }); };
+$('#serExport').onclick = () => { location.href = adminUrl('/admin/api/serials/export', Object.fromEntries(serParams())); };
 $('#genBtn').onclick = async () => {
   const b = $('#genBtn'); b.disabled = true;
   try {
-    const r = await post('/admin/api/serials/generate', { count: $('#genCount').value, prefix: $('#genPrefix').value });
+    const r = await post('/admin/api/serials/generate', { count: $('#genCount').value, prefix: $('#genPrefix').value, note: $('#genNote').value });
     toast('已產生 ' + r.added + ' 組序號'); await overview(); await loadSerials(true);
     if (confirm('已產生 ' + r.added + ' 組序號，要下載這批的 CSV 嗎？')) location.href = adminUrl('/admin/api/serials/export', { since: r.since });
   } catch (err) { toast(err.message); } finally { b.disabled = false; }
@@ -382,7 +411,7 @@ let drOff = 0;
 async function loadDraws(reset) {
   if (reset) drOff = 0;
   const r = await api('/admin/api/draws?' + new URLSearchParams({ q: $('#drQ').value.trim(), offset: drOff }));
-  const html = r.draws.map((d) => `<tr><td class="muted" style="white-space:nowrap">${fmt(d.at)}</td><td class="code">${esc(d.serial)}</td><td><b>${esc(d.prize_name)}</b></td><td class="hide-m"><div class="clip" title="${esc(d.reward || '')}">${esc(d.reward || '')}</div></td><td><button class="danger" data-undo="${d.id}" data-s="${esc(d.serial)}">撤銷</button></td></tr>`).join('');
+  const html = r.draws.map((d) => `<tr><td class="muted" style="white-space:nowrap">${fmt(d.at)}</td><td class="code">${esc(d.serial)}</td><td class="hide-m muted">${esc(d.note || '')}</td><td><b>${esc(d.prize_name)}</b></td><td class="hide-m"><div class="clip" title="${esc(d.reward || '')}">${esc(d.reward || '')}</div></td><td><button class="danger" data-undo="${d.id}" data-s="${esc(d.serial)}">撤銷</button></td></tr>`).join('');
   if (reset) $('#drRows').innerHTML = html || '<tr><td class="muted" colspan="5">沒有紀錄</td></tr>'; else $('#drRows').insertAdjacentHTML('beforeend', html);
   drOff += r.draws.length; $('#drTotal').textContent = '共 ' + r.total + ' 筆'; $('#drMore').hidden = drOff >= r.total;
 }
@@ -490,7 +519,7 @@ document.querySelectorAll('[data-im]').forEach((b) => (b.onclick = async () => {
   if (!ta.value.trim()) return toast('請先貼上資料');
   b.disabled = true; out.textContent = '匯入中…';
   try {
-    const r = await post('/admin/api/' + k + '/import', { text: ta.value });
+    const r = await post('/admin/api/' + k + '/import', { text: ta.value, note: k === 'serials' ? $('#imSerialsNote').value : undefined });
     out.textContent = k === 'serials' ? `讀到 ${r.read} 組，新增 ${r.added} 組` : k === 'rewards' ? `新增 ${r.added} 筆` : `讀到 ${r.read} 筆紀錄`;
     ta.value = ''; await overview(); toast('匯入完成');
   } catch (err) { out.textContent = '❌ ' + err.message; } finally { b.disabled = false; }
