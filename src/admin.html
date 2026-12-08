@@ -118,8 +118,8 @@
       <h2>⬇️ 產生 QR 碼下載</h2>
       <div class="row"><span>產生</span><input id="qzCount" type="number" min="1" max="2000" value="100" style="width:100px"><span>組新序號，備註</span><input id="qzNote" class="grow" maxlength="60" placeholder="選填，例如：門市發放" list="noteList">
         <select id="qzPx" style="width:auto" title="圖片大小"><option value="300">小圖 300px</option><option value="600" selected>中圖 600px</option><option value="1000">大圖 1000px</option></select>
-        <button class="pri" id="qzNew">產生並下載 ZIP</button></div>
-      <p class="muted" style="margin-bottom:0">ZIP 裡每個序號一張 QR 碼 PNG（檔名＝序號），另附「清單.csv」（序號、網址、備註）。已經有的序號可以在下方列表篩選後按「下載 QR（ZIP）」。</p>
+        <button class="pri" id="qzNew">產生並下載 QR</button><button class="pri" id="cdNew">產生並下載卡片圖</button><button id="cdPreview">👀 預覽卡片圖</button></div>
+      <p class="muted" style="margin-bottom:0"><b>QR</b>：每個序號一張只有 QR 碼的 PNG。<b>卡片圖</b>：每個序號一張套好文字的完整卡片（上方文字＋QR＋下方文字），文字和大小在「🎨 活動 → 編輯 → 列印版面」設定。兩種 ZIP 都附「清單.csv」，檔名＝序號。已經有的序號可在下方列表篩選後下載。</p>
     </div>
     <details class="card" style="padding:14px 18px"><summary style="cursor:pointer;font-weight:700">🖨️ 直接用熱感出單機列印（進階）</summary><div style="margin-top:12px">
       <div class="row"><h2 style="margin:0">🖨️ 列印刮刮卡</h2><span class="muted">熱感出單機（TP805 等 80／58／48mm）</span><span class="grow"></span><button id="prSetup">版面設定</button></div>
@@ -137,7 +137,7 @@
     <div class="card">
       <h2>序號列表 <span class="muted" id="serTotal"></span></h2>
       <div class="row"><input id="serQ" class="grow" placeholder="搜尋序號或備註"><select id="serNote" style="width:auto"></select><select id="serStatus" style="width:auto"><option value="">全部</option><option value="unused">未使用</option><option value="used">已使用</option><option value="unprinted">未列印</option></select>
-        <button id="serQr">下載 QR（ZIP）</button><button id="serExport">下載 CSV</button><button id="serNoteAll">✏️ 修改列表備註</button><button class="danger" id="serDel">刪除列表中「未使用」的序號</button></div>
+        <button id="serQr">下載 QR（ZIP）</button><button id="serCard">下載卡片圖（ZIP）</button><button id="serExport">下載 CSV</button><button id="serNoteAll">✏️ 修改列表備註</button><button class="danger" id="serDel">刪除列表中「未使用」的序號</button></div>
       <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>序號</th><th>狀態</th><th>抽中</th><th>備註</th><th class="hide-m">使用時間</th></tr></thead><tbody id="serRows"></tbody></table></div>
       <div class="row" style="margin-top:8px"><button id="serMore" hidden>載入更多</button></div>
     </div>
@@ -452,6 +452,109 @@ $('#qzNew').onclick = async () => {
 $('#serQr').onclick = async () => {
   const b = $('#serQr'); b.disabled = true; const t = b.textContent; b.textContent = '打包中…';
   try { await downloadZip({ ...Object.fromEntries(serParams()), px: $('#qzPx').value }); } catch (err) { toast(err.message); } finally { b.disabled = false; b.textContent = t; }
+};
+
+// ----- 套好的卡片圖（在瀏覽器用 canvas 畫，才有中文字型） -----
+let QR_LIB = null;
+async function qrLib() { if (!QR_LIB) QR_LIB = (await import('/admin/qrcode.mjs')).default; return QR_LIB; }
+const CARD_FONT = '"Microsoft JhengHei","微軟正黑體","PingFang TC","Noto Sans TC","Noto Sans CJK TC",sans-serif';
+// 與「直印・固定大小」相同的規則：內容依多寡縮放塞滿 寬×高，最寬一行不超出
+function cardLayout(cfg) {
+  const D = 1000; // 設計單位寬度
+  const H = { S: .075, M: .09, L: .105, XL: .125 }[cfg.headerSize || 'L'] * D, F = { S: .055, M: .068, L: .082, XL: .1 }[cfg.footerSize || 'M'] * D;
+  const parse = (t, size, weight) => String(t || '').replace(/\s+$/, '').split('\n').filter((l, i, a) => a.join('').trim()).map((l) => {
+    const k = l.startsWith('^') ? 1.3 : l.startsWith('~') ? .72 : 1;
+    return { text: k === 1 ? l : l.slice(1), size: size * k, weight };
+  });
+  return { D, head: parse(cfg.header, H, 900), foot: parse(cfg.footer, F, 800), qr: { XS: .36, S: .48, M: .62, L: .78 }[cfg.qr || 'M'] * D, code: cfg.showCode ? .045 * D : 0 };
+}
+function drawCard(canvas, cfg, code, url, px) {
+  const Q = QR_LIB(0, 'M'); Q.addData(url); Q.make();
+  const L = cardLayout(cfg), ratio = (cfg.height || cfg.width || 48) / (cfg.width || 48);
+  const W = px, Hh = Math.round(px * ratio); canvas.width = W; canvas.height = Hh;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, Hh);
+  const font = (l) => `${l.weight} ${l.size}px ${CARD_FONT}`;
+  // 量原始大小（設計單位）
+  let maxW = L.qr, natH = 0;
+  const lh = (l) => l.size * 1.08;
+  for (const l of [...L.head, ...L.foot]) { ctx.font = font(l); maxW = Math.max(maxW, ctx.measureText(l.text).width); natH += lh(l); }
+  const gapA = L.D * .027, gapB = L.D * .014; // QR 上下間距
+  natH += gapA + L.qr + gapB + (L.code ? L.code * 1.3 : 0) + (L.foot.length ? L.D * .02 : 0);
+  const padX = W * .04, padY = Hh * .045;
+  const s = Math.min((W - padX * 2) / maxW, (Hh - padY * 2) / natH);
+  let y = (Hh - natH * s) / 2;
+  ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const line = (l) => { ctx.font = `${l.weight} ${l.size * s}px ${CARD_FONT}`; ctx.fillText(l.text, W / 2, y + lh(l) * s / 2); y += lh(l) * s; };
+  L.head.forEach(line);
+  y += gapA * s;
+  const n = Q.getModuleCount(), cell = Math.floor(L.qr * s / n) || 1, qs = cell * n, qx = Math.round((W - qs) / 2), qy = Math.round(y + (L.qr * s - qs) / 2);
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (Q.isDark(r, c)) ctx.fillRect(qx + c * cell, qy + r * cell, cell, cell);
+  y += L.qr * s + gapB * s;
+  if (L.code) { ctx.font = `600 ${L.code * s}px Consolas,"Courier New",monospace`; ctx.fillText(code, W / 2, y + L.code * 1.3 * s / 2); y += L.code * 1.3 * s; }
+  if (L.foot.length) y += L.D * .02 * s;
+  L.foot.forEach(line);
+}
+const toBlob = (cv) => new Promise((res) => cv.toBlob(res, 'image/png'));
+// 瀏覽器端 ZIP（不壓縮）
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (b) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+function makeZip(files) {
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name), data = f.data, crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true);
+    parts.push(new Uint8Array(h.buffer), name, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true); c.setUint32(42, off, true);
+    cen.push(new Uint8Array(c.buffer), name);
+    off += 30 + name.length + data.length;
+  }
+  const cdLen = cen.reduce((a, b) => a + b.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cdLen, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...cen, new Uint8Array(e.buffer)], { type: 'application/zip' });
+}
+const csvText = (rows) => '\ufeff' + rows.map((r) => r.map((c) => { c = String(c ?? ''); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(',')).join('\n');
+function saveBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
+async function downloadCards(params, btn) {
+  const r = await api('/admin/api/serials/codes?' + new URLSearchParams(params));
+  if (!r.serials.length) throw new Error('沒有符合的序號');
+  await qrLib(); await document.fonts.ready;
+  const px = Number($('#qzPx').value) || 600, cv = document.createElement('canvas'), files = [];
+  for (let i = 0; i < r.serials.length; i++) {
+    const s = r.serials[i];
+    drawCard(cv, r.print, s.code, r.play + r.sep + 'code=' + encodeURIComponent(s.code), px);
+    files.push({ name: s.code + '.png', data: new Uint8Array(await (await toBlob(cv)).arrayBuffer()) });
+    if (btn && i % 20 === 0) btn.textContent = '畫卡片 ' + (i + 1) + '/' + r.serials.length;
+  }
+  files.push({ name: '清單.csv', data: new TextEncoder().encode(csvText([['序號', '網址', '狀態', '備註', '圖檔'], ...r.serials.map((s) => [s.code, r.play + r.sep + 'code=' + s.code, s.used ? '已使用' : '', s.note || '', s.code + '.png'])])) });
+  const d = new Date(), st = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '-' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0');
+  saveBlob(makeZip(files), `卡片-${r.campaign}${params.note ? '-' + params.note : ''}-${r.serials.length}張-${st}.zip`);
+  return r.serials.length;
+}
+$('#cdNew').onclick = async () => {
+  const n = Number($('#qzCount').value);
+  if (!(n >= 1 && n <= 2000)) return toast('一次 1～2000 組');
+  const b = $('#cdNew'), t = b.textContent; b.disabled = true; b.textContent = '產生中…';
+  try {
+    const r = await post('/admin/api/serials/generate', { count: n, prefix: $('#genPrefix').value || 'LINE', note: $('#qzNote').value });
+    const k = await downloadCards({ since: r.since }, b);
+    toast('已產生 ' + k + ' 張卡片圖並下載'); loadSerials(true);
+  } catch (err) { toast(err.message); } finally { b.disabled = false; b.textContent = t; }
+};
+$('#serCard').onclick = async () => {
+  const b = $('#serCard'), t = b.textContent; b.disabled = true; b.textContent = '準備中…';
+  try { const k = await downloadCards(Object.fromEntries(serParams()), b); toast('已下載 ' + k + ' 張卡片圖'); } catch (err) { toast(err.message); } finally { b.disabled = false; b.textContent = t; }
+};
+$('#cdPreview').onclick = async () => {
+  try {
+    await qrLib(); await document.fonts.ready;
+    const c = CAMPS.find((x) => x.id === CID), cv = document.createElement('canvas');
+    drawCard(cv, c.print_cfg, 'LINEDEMO0001', location.origin + '/?code=LINEDEMO0001', Number($('#qzPx').value) || 600);
+    const w = window.open('', '_blank', 'width=520,height=640');
+    w.document.write('<title>卡片圖預覽</title><body style="margin:0;background:#e5e7eb;display:grid;place-items:center;min-height:100vh"><img style="max-width:94vw;max-height:94vh;box-shadow:0 2px 12px rgba(0,0,0,.2)" src="' + cv.toDataURL('image/png') + '"></body>');
+  } catch (err) { toast(err.message); }
 };
 
 $('#serDel').onclick = async () => {
