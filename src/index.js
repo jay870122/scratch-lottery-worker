@@ -2,9 +2,10 @@ import PLAY_HTML from './play.html';
 import BOARD_HTML from './board.html';
 import ADMIN_HTML from './admin.html';
 import { printPage, cleanPrint, parsePrint } from './print.js';
+import { qrPng, zip } from './qrzip.js';
 import JSQR from './vendor/jsqr.min.js.txt'; // jsQR 1.4.0（Apache-2.0，見 vendor/jsqr.LICENSE.txt）
 
-const VERSION = '1.11.0';
+const VERSION = '1.12.0';
 const cleanNote = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
 // 獎品有沒有庫存：勾了「連動領獎內容」就看領獎內容池，否則看剩餘數量
 const IN_STOCK = '(CASE WHEN p.link_pool = 1 THEN EXISTS (SELECT 1 FROM rewards r WHERE r.campaign_id = p.campaign_id AND r.prize_name = p.name AND r.sent_at IS NULL) ELSE p.remaining > 0 END)';
@@ -488,6 +489,28 @@ Read-Host '按 Enter 關閉'
     const codes = (Array.isArray(body.codes) ? body.codes : []).map(String).slice(0, 5000);
     const stmts = codes.map((c) => db.prepare('DELETE FROM serials WHERE code = ? AND used = 0 AND campaign_id = ?').bind(c, cid));
     return json({ ok: true, deleted: await runChunks(db, stmts) });
+  }
+  // QR 碼圖片打包下載（每個序號一張 PNG，檔名＝序號，附清單 CSV）
+  if (path === '/admin/api/serials/qrzip') {
+    const c = await needCampaign();
+    const play = env.PLAY_URL || url.origin + '/';
+    const where = ['campaign_id = ?'], args = [cid];
+    if (q('status') === 'unused') where.push('used = 0');
+    if (q('status') === 'used') where.push('used = 1');
+    if (q('since')) { where.push('created_at = ?'); args.push(Number(q('since'))); }
+    if (url.searchParams.has('note')) { if (q('note')) { where.push('note = ?'); args.push(q('note')); } else where.push('note IS NULL'); }
+    if (q('q')) { where.push('(code LIKE ? OR note LIKE ?)'); args.push('%' + q('q').toUpperCase() + '%', '%' + q('q') + '%'); }
+    const { results } = await db.prepare(`SELECT code, used, note FROM serials WHERE ${where.join(' AND ')} ORDER BY created_at, code LIMIT 2001`).bind(...args).all();
+    if (!results.length) return json({ ok: false, error: '沒有符合的序號' }, 400);
+    if (results.length > 2000) return json({ ok: false, error: '一次最多 2000 組，請用備註或狀態篩選後再下載' }, 400);
+    const px = [300, 600, 1000].includes(Number(q('px'))) ? Number(q('px')) : 600;
+    const sep = play.includes('?') ? '&' : '?';
+    const files = [];
+    for (const r of results) files.push({ name: `${r.code}.png`, data: await qrPng(play + sep + 'code=' + encodeURIComponent(r.code), { px }) });
+    files.push({ name: '清單.csv', data: csv([['序號', '網址', '狀態', '備註', 'QR 圖檔'], ...results.map((r) => [r.code, play + sep + 'code=' + r.code, r.used ? '已使用' : '', r.note || '', r.code + '.png'])]) });
+    const d = taipei(Date.now()), stamp = `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}`;
+    const name = `QR-${c.name}${q('note') ? '-' + q('note') : ''}-${results.length}張-${stamp}.zip`;
+    return new Response(zip(files), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`, 'Cache-Control': 'no-store' } });
   }
   if (path === '/admin/api/serials/export') {
     const c = await needCampaign();

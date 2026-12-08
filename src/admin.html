@@ -115,6 +115,13 @@
       <p class="muted">會加到目前選取的活動。產生後可下載 CSV（含刮刮樂網址），拿去做 QR Code。</p>
     </div>
     <div class="card">
+      <h2>⬇️ 產生 QR 碼下載</h2>
+      <div class="row"><span>產生</span><input id="qzCount" type="number" min="1" max="2000" value="100" style="width:100px"><span>組新序號，備註</span><input id="qzNote" class="grow" maxlength="60" placeholder="選填，例如：門市發放" list="noteList">
+        <select id="qzPx" style="width:auto" title="圖片大小"><option value="300">小圖 300px</option><option value="600" selected>中圖 600px</option><option value="1000">大圖 1000px</option></select>
+        <button class="pri" id="qzNew">產生並下載 ZIP</button></div>
+      <p class="muted" style="margin-bottom:0">ZIP 裡每個序號一張 QR 碼 PNG（檔名＝序號），另附「清單.csv」（序號、網址、備註）。已經有的序號可以在下方列表篩選後按「下載 QR（ZIP）」。</p>
+    </div>
+    <details class="card" style="padding:14px 18px"><summary style="cursor:pointer;font-weight:700">🖨️ 直接用熱感出單機列印（進階）</summary><div style="margin-top:12px">
       <div class="row"><h2 style="margin:0">🖨️ 列印刮刮卡</h2><span class="muted">熱感出單機（TP805 等 80／58／48mm）</span><span class="grow"></span><button id="prSetup">版面設定</button></div>
       <div class="row" style="margin-top:12px"><span>產生</span><input id="prCount" type="number" min="1" max="300" value="10" style="width:90px"><span>張新序號並列印，備註</span><input id="prNote" class="grow" maxlength="60" placeholder="選填，例如：門市發放" list="noteList"><button class="pri" id="prNew">🖨️ 產生並列印</button></div>
       <div class="row" style="margin-top:8px"><span>或補印</span><input id="prLimit" type="number" min="1" max="300" value="10" style="width:90px"><span>張「還沒列印、還沒使用」的序號（依上面備註篩選）</span><span class="grow"></span><button id="prOld">🖨️ 列印</button></div>
@@ -126,11 +133,11 @@
           <li>把 Chrome 全部關掉，用這個捷徑重新打開後台。之後按「列印」就會直接從 TP805 出紙，一張一張切好。</li>
           <li>沒設定也能用：會跳出列印視窗，選 TP805、邊界選「無」再按列印即可。</li>
         </ol></details>
-    </div>
+    </div></details>
     <div class="card">
       <h2>序號列表 <span class="muted" id="serTotal"></span></h2>
       <div class="row"><input id="serQ" class="grow" placeholder="搜尋序號或備註"><select id="serNote" style="width:auto"></select><select id="serStatus" style="width:auto"><option value="">全部</option><option value="unused">未使用</option><option value="used">已使用</option><option value="unprinted">未列印</option></select>
-        <button id="serExport">下載 CSV</button><button id="serNoteAll">✏️ 修改列表備註</button><button class="danger" id="serDel">刪除列表中「未使用」的序號</button></div>
+        <button id="serQr">下載 QR（ZIP）</button><button id="serExport">下載 CSV</button><button id="serNoteAll">✏️ 修改列表備註</button><button class="danger" id="serDel">刪除列表中「未使用」的序號</button></div>
       <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>序號</th><th>狀態</th><th>抽中</th><th>備註</th><th class="hide-m">使用時間</th></tr></thead><tbody id="serRows"></tbody></table></div>
       <div class="row" style="margin-top:8px"><button id="serMore" hidden>載入更多</button></div>
     </div>
@@ -421,6 +428,31 @@ $('#prOld').onclick = () => {
   openPrint(p);
 };
 $('#prSetup').onclick = () => { openCampaign(CID); setTimeout(() => $('#prHeader').scrollIntoView({ behavior: 'smooth', block: 'center' }), 300); };
+
+// ----- QR 碼下載 -----
+async function downloadZip(params) {
+  const u = adminUrl('/admin/api/serials/qrzip', params);
+  const r = await fetch(u);
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || '下載失敗'); }
+  const name = decodeURIComponent((r.headers.get('Content-Disposition') || '').split("''")[1] || 'qr.zip');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+$('#qzNew').onclick = async () => {
+  const n = Number($('#qzCount').value);
+  if (!(n >= 1 && n <= 2000)) return toast('一次 1～2000 組');
+  const b = $('#qzNew'); b.disabled = true; b.textContent = '產生中…';
+  try {
+    const r = await post('/admin/api/serials/generate', { count: n, prefix: $('#genPrefix').value || 'LINE', note: $('#qzNote').value });
+    b.textContent = '打包 QR 中…';
+    await downloadZip({ since: r.since, px: $('#qzPx').value });
+    toast('已產生 ' + r.added + ' 組並下載'); loadSerials(true);
+  } catch (err) { toast(err.message); } finally { b.disabled = false; b.textContent = '產生並下載 ZIP'; }
+};
+$('#serQr').onclick = async () => {
+  const b = $('#serQr'); b.disabled = true; const t = b.textContent; b.textContent = '打包中…';
+  try { await downloadZip({ ...Object.fromEntries(serParams()), px: $('#qzPx').value }); } catch (err) { toast(err.message); } finally { b.disabled = false; b.textContent = t; }
+};
 
 $('#serDel').onclick = async () => {
   const codes = [...document.querySelectorAll('#serRows tr')].filter((tr) => tr.querySelector('.t-ok')).map((tr) => tr.querySelector('.code').textContent);
