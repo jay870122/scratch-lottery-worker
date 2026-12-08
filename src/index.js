@@ -6,7 +6,7 @@ import { qrPng, zip } from './qrzip.js';
 import QRCODE_JS from './vendor/qrcode.mjs.txt'; // 給後台瀏覽器畫卡片圖用
 import JSQR from './vendor/jsqr.min.js.txt'; // jsQR 1.4.0（Apache-2.0，見 vendor/jsqr.LICENSE.txt）
 
-const VERSION = '1.13.2';
+const VERSION = '1.14.1';
 const cleanNote = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
 // 獎品有沒有庫存：勾了「連動領獎內容」就看領獎內容池，否則看剩餘數量
 const IN_STOCK = '(CASE WHEN p.link_pool = 1 THEN EXISTS (SELECT 1 FROM rewards r WHERE r.campaign_id = p.campaign_id AND r.prize_name = p.name AND r.sent_at IS NULL) ELSE p.remaining > 0 END)';
@@ -503,6 +503,7 @@ Read-Host '按 Enter 關閉'
     if (q('since')) { where.push('created_at = ?'); args.push(Number(q('since'))); }
     if (url.searchParams.has('note')) { if (q('note')) { where.push('note = ?'); args.push(q('note')); } else where.push('note IS NULL'); }
     if (q('q')) { where.push('(code LIKE ? OR note LIKE ?)'); args.push('%' + q('q').toUpperCase() + '%', '%' + q('q') + '%'); }
+    if (method === 'POST' && Array.isArray(body.codes)) { where.push('code IN (SELECT value FROM json_each(?))'); args.push(JSON.stringify(body.codes.map(String).slice(0, 2000))); } // 勾選的序號
     const { results } = await db.prepare(`SELECT code, used, note FROM serials WHERE ${where.join(' AND ')} ORDER BY created_at, code LIMIT 2001`).bind(...args).all();
     if (results.length > 2000) return json({ ok: false, error: '一次最多 2000 組，請用備註或狀態篩選後再下載' }, 400);
     return json({ ok: true, play, sep: play.includes('?') ? '&' : '?', campaign: c.name, print: parsePrint(c.print_cfg), serials: results });
@@ -517,10 +518,11 @@ Read-Host '按 Enter 關閉'
     if (q('since')) { where.push('created_at = ?'); args.push(Number(q('since'))); }
     if (url.searchParams.has('note')) { if (q('note')) { where.push('note = ?'); args.push(q('note')); } else where.push('note IS NULL'); }
     if (q('q')) { where.push('(code LIKE ? OR note LIKE ?)'); args.push('%' + q('q').toUpperCase() + '%', '%' + q('q') + '%'); }
+    if (method === 'POST' && Array.isArray(body.codes)) { where.push('code IN (SELECT value FROM json_each(?))'); args.push(JSON.stringify(body.codes.map(String).slice(0, 2000))); } // 勾選的序號
     const { results } = await db.prepare(`SELECT code, used, note FROM serials WHERE ${where.join(' AND ')} ORDER BY created_at, code LIMIT 2001`).bind(...args).all();
     if (!results.length) return json({ ok: false, error: '沒有符合的序號' }, 400);
     if (results.length > 2000) return json({ ok: false, error: '一次最多 2000 組，請用備註或狀態篩選後再下載' }, 400);
-    const px = [300, 600, 1000].includes(Number(q('px'))) ? Number(q('px')) : 600;
+    const px = [300, 472, 600, 1000].includes(Number(q('px'))) ? Number(q('px')) : 472;
     const sep = play.includes('?') ? '&' : '?';
     const files = [];
     for (const r of results) files.push({ name: `${r.code}.png`, data: await qrPng(play + sep + 'code=' + encodeURIComponent(r.code), { px }) });
@@ -538,6 +540,7 @@ Read-Host '按 Enter 關閉'
     if (q('since')) { where.push('created_at = ?'); args.push(Number(q('since'))); }
     if (url.searchParams.has('note')) { if (q('note')) { where.push('note = ?'); args.push(q('note')); } else where.push('note IS NULL'); }
     if (q('q')) { where.push('(code LIKE ? OR note LIKE ?)'); args.push('%' + q('q').toUpperCase() + '%', '%' + q('q') + '%'); }
+    if (method === 'POST' && Array.isArray(body.codes)) { where.push('code IN (SELECT value FROM json_each(?))'); args.push(JSON.stringify(body.codes.map(String).slice(0, 2000))); } // 勾選的序號
     const { results } = await db.prepare(`SELECT code, used, used_at, note FROM serials WHERE ${where.join(' AND ')} ORDER BY created_at, code`).bind(...args).all();
     const sep = play.includes('?') ? '&' : '?';
     const suffix = q('note') ? '-' + q('note') : '';
