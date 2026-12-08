@@ -487,8 +487,11 @@ function drawCard(canvas, cfg, code, url, px) {
     s = Math.min(W * .92 / maxW, W * .40 / L.qr);
     Hh = Math.round(natH * s + W * .1);
   }
-  canvas.width = W; canvas.height = Hh;
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, Hh);
+  // 外框補白邊成正方形（內容大小不變、置中）
+  const side = Math.max(W, Hh);
+  canvas.width = side; canvas.height = side;
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, side, side);
+  ctx.translate((side - W) / 2, (side - Hh) / 2);
   let y = (Hh - natH * s) / 2;
   ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const line = (l) => { ctx.font = `${l.weight} ${l.size * s}px ${CARD_FONT}`; ctx.fillText(l.text, W / 2, y + lh(l) * s / 2); y += lh(l) * s; };
