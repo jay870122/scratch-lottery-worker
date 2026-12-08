@@ -470,10 +470,8 @@ function cardLayout(cfg) {
 }
 function drawCard(canvas, cfg, code, url, px) {
   const Q = QR_LIB(0, 'M'); Q.addData(url); Q.make();
-  const L = cardLayout(cfg), ratio = (cfg.height || cfg.width || 48) / (cfg.width || 48);
-  const W = px, Hh = Math.round(px * ratio); canvas.width = W; canvas.height = Hh;
+  const L = cardLayout(cfg), W = px;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, Hh);
   const font = (l) => `${l.weight} ${l.size}px ${CARD_FONT}`;
   // 量原始大小（設計單位）
   let maxW = L.qr, natH = 0;
@@ -481,8 +479,16 @@ function drawCard(canvas, cfg, code, url, px) {
   for (const l of [...L.head, ...L.foot]) { ctx.font = font(l); maxW = Math.max(maxW, ctx.measureText(l.text).width); natH += lh(l); }
   const gapA = L.D * .027, gapB = L.D * .014; // QR 上下間距
   natH += gapA + L.qr + gapB + (L.code ? L.code * 1.3 : 0) + (L.foot.length ? L.D * .02 : 0);
-  const padX = W * .04, padY = Hh * .045;
-  const s = Math.min((W - padX * 2) / maxW, (Hh - padY * 2) / natH);
+  let s, Hh;
+  if (cfg.height) { // 指定卡片高度：內容縮放塞滿 寬×高
+    Hh = Math.round(px * cfg.height / (cfg.width || 48));
+    s = Math.min(W * .92 / maxW, Hh * .91 / natH);
+  } else { // 高度自動：照原本卡片的比例（QR 約佔寬度 40%、最寬一行不超過 92%），高度依內容
+    s = Math.min(W * .92 / maxW, W * .40 / L.qr);
+    Hh = Math.round(natH * s + W * .1);
+  }
+  canvas.width = W; canvas.height = Hh;
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, Hh);
   let y = (Hh - natH * s) / 2;
   ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const line = (l) => { ctx.font = `${l.weight} ${l.size * s}px ${CARD_FONT}`; ctx.fillText(l.text, W / 2, y + lh(l) * s / 2); y += lh(l) * s; };
