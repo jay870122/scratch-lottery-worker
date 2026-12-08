@@ -10,7 +10,8 @@ export const DEFAULT_PRINT = {
   showCode: true, // QR 下方印序號
   headerSize: 'L',
   footerSize: 'M',
-  orient: 'portrait', // portrait 直印 / landscape 三欄橫式 / rotate 直版整張轉 90 度（卡片高度＝紙寬）
+  orient: 'portrait', // portrait 直印 / fit 直印固定大小（自動縮放）/ landscape 三欄橫式 / rotate 直版整張轉 90 度
+  height: 0,          // fit：卡片高度 mm（0＝跟紙寬一樣，正方形）
   flip: false,        // rotate 時改轉另一邊
   scale: 100,         // 整體縮放 %（30～100），紙長跟著變短
 };
@@ -20,11 +21,12 @@ export function cleanPrint(p) {
   if (typeof p?.header === 'string') o.header = p.header.slice(0, 400);
   if (typeof p?.footer === 'string') o.footer = p.footer.slice(0, 400);
   if ([80, 58, 48].includes(Number(p?.width))) o.width = Number(p.width);
-  if (['S', 'M', 'L'].includes(p?.qr)) o.qr = p.qr;
+  if (['XS', 'S', 'M', 'L'].includes(p?.qr)) o.qr = p.qr;
   if (typeof p?.showCode === 'boolean') o.showCode = p.showCode;
-  if (['S', 'M', 'L'].includes(p?.headerSize)) o.headerSize = p.headerSize;
-  if (['S', 'M', 'L'].includes(p?.footerSize)) o.footerSize = p.footerSize;
-  if (['portrait', 'landscape', 'rotate'].includes(p?.orient)) o.orient = p.orient;
+  if (['S', 'M', 'L', 'XL'].includes(p?.headerSize)) o.headerSize = p.headerSize;
+  if (['S', 'M', 'L', 'XL'].includes(p?.footerSize)) o.footerSize = p.footerSize;
+  if (['portrait', 'fit', 'landscape', 'rotate'].includes(p?.orient)) o.orient = p.orient;
+  if (Number(p?.height) >= 20 && Number(p?.height) <= 200) o.height = Math.round(Number(p.height)); else if (p && 'height' in p) o.height = 0;
   if (typeof p?.flip === 'boolean') o.flip = p.flip;
   if (Number(p?.scale) >= 30 && Number(p?.scale) <= 100) o.scale = Math.round(Number(p.scale));
   return o;
@@ -44,16 +46,21 @@ function qrSvg(text) {
  */
 export function printPage({ campaign, cfg, tickets, playUrl, autoPrint, demo }) {
   const w = cfg.width, inner0 = { 80: 72, 58: 48, 48: 44 }[w] || 72; // 可列印寬度
-  const land = cfg.orient === 'landscape', rot = cfg.orient === 'rotate';
-  // 整體縮放：字、QR、間距一起縮；直版轉 90 度時會自動縮到卡片高度＝紙寬，不用縮放
-  const inner = rot ? inner0 : inner0 * (cfg.scale || 100) / 100;
+  const land = cfg.orient === 'landscape', rot = cfg.orient === 'rotate', fitMode = cfg.orient === 'fit';
+  // 整體縮放：字、QR、間距一起縮；轉 90 度與固定大小時會自動縮放，不用這個設定
+  const inner = rot || fitMode ? inner0 : inner0 * (cfg.scale || 100) / 100;
+  const targetH = fitMode ? (cfg.height || w) - 5 : 0; // 固定大小：整張高度（預設＝紙寬，正方形；扣掉上下留白 5mm 給內容）
   // 直印：大小依紙寬；橫印：卡片高度＝紙寬，文字與 QR 依卡片高度縮放
-  const qrMm = land ? { S: 0.62, M: 0.74, L: 0.84 }[cfg.qr] * inner : { S: 0.48, M: 0.62, L: 0.78 }[cfg.qr] * inner;
-  const hSize = (land ? { S: 0.07, M: 0.08, L: 0.092 } : { S: 0.075, M: 0.09, L: 0.105 })[cfg.headerSize] * inner;
-  const fSize = (land ? { S: 0.06, M: 0.07, L: 0.082 } : { S: 0.055, M: 0.068, L: 0.082 })[cfg.footerSize] * inner;
+  const qrMm = land ? { XS: 0.5, S: 0.62, M: 0.74, L: 0.84 }[cfg.qr] * inner : { XS: 0.36, S: 0.48, M: 0.62, L: 0.78 }[cfg.qr] * inner;
+  const hSize = (land ? { S: 0.07, M: 0.08, L: 0.092, XL: 0.105 } : { S: 0.075, M: 0.09, L: 0.105, XL: 0.125 })[cfg.headerSize] * inner;
+  const fSize = (land ? { S: 0.06, M: 0.07, L: 0.082, XL: 0.095 } : { S: 0.055, M: 0.068, L: 0.082, XL: 0.1 })[cfg.footerSize] * inner;
   const side = (w - inner) / 2;
-  // 每行一個區塊；行首「~」印小一號，空行保留間距
-  const lines = (t) => t.replace(/\s+$/, '').split('\n').map((l) => l.startsWith('~') ? `<div class="sm">${esc(l.slice(1)) || '&nbsp;'}</div>` : `<div>${esc(l) || '&nbsp;'}</div>`).join('');
+  // 每行一個區塊；行首「~」印小一號、「^」印大一號，空行保留間距
+  const lines = (t) => t.replace(/\s+$/, '').split('\n').map((l) => {
+    const cls = l.startsWith('~') ? 'sm' : l.startsWith('^') ? 'lg' : '';
+    const txt = cls ? l.slice(1) : l;
+    return `<div${cls ? ` class="${cls}"` : ''}>${esc(txt) || '&nbsp;'}</div>`;
+  }).join('');
   const sep = playUrl.includes('?') ? '&' : '?';
   const cards = tickets.map((code) => {
     const parts = `${cfg.header.trim() ? `<div class="h">${lines(cfg.header)}</div>` : ''}
@@ -61,14 +68,23 @@ export function printPage({ campaign, cfg, tickets, playUrl, autoPrint, demo }) 
     ${cfg.showCode ? `<div class="code">${esc(code)}</div>` : ''}</div>
     ${cfg.footer.trim() ? `<div class="f">${lines(cfg.footer)}</div>` : ''}`;
     return land ? `<section class="t"><div class="card">${parts}</div></section>`
-      : rot ? `<section class="t"><div class="rcard">${parts}</div></section>` : `<section class="t">${parts}</section>`;
+      : rot ? `<section class="t"><div class="rcard">${parts}</div></section>`
+      : fitMode ? `<section class="t"><div class="fcard">${parts}</div></section>` : `<section class="t">${parts}</section>`;
   }).join('');
   // 直版轉 90 度：用直書排版（字側躺）而不是 transform，列印時不會被分頁切掉
   const rotCss = !rot ? '' : `
   .t{padding:2mm ${side.toFixed(2)}mm}
   .rcard{${cfg.flip ? 'writing-mode:sideways-lr' : 'writing-mode:vertical-rl;text-orientation:sideways'};inline-size:${inner}mm;text-align:center;margin:0 auto}
   .rcard .qr svg{margin-block:1mm;margin-inline:auto}`;
-  const landCss = !land ? rotCss : `
+  // 直印固定大小：卡片固定 寬×高，內容自動縮放塞滿（字最寬那行不超出紙寬）
+  const fitCss = !fitMode ? '' : `
+  .t{padding:0 ${side.toFixed(2)}mm;height:${(targetH + 3).toFixed(2)}mm}
+  .fcard{width:${inner}mm;margin:0 auto}
+  .fcard .h,.fcard .f{line-height:1.08}
+  .fcard .h>div,.fcard .f>div{display:table;margin:0 auto;white-space:nowrap}
+  .fcard .qr svg{margin:1.2mm auto .6mm}
+  .fcard .code{margin-bottom:.6mm}`;
+  const landCss = !land ? rotCss + fitCss : `
   .t{position:relative;padding:0}
   .card{position:absolute;top:3mm;left:${(side + inner).toFixed(2)}mm;height:${inner}mm;transform-origin:0 0;transform:rotate(90deg);
     display:flex;align-items:center;gap:3mm;white-space:nowrap}
@@ -85,6 +101,7 @@ export function printPage({ campaign, cfg, tickets, playUrl, autoPrint, demo }) 
   .t:last-child{break-after:auto;page-break-after:auto}
   .h{font-size:${hSize.toFixed(2)}mm;font-weight:900;line-height:1.18}
   .h .sm,.f .sm{font-size:.72em}
+  .h .lg,.f .lg{font-size:1.3em}
   .qr svg{width:${qrMm.toFixed(1)}mm;height:${qrMm.toFixed(1)}mm;display:block;margin:${(2.5 * (cfg.scale || 100) / 100).toFixed(2)}mm auto 1mm}
   .code{font-family:Consolas,"Courier New",monospace;font-size:${(inner * (land ? 0.055 : 0.045)).toFixed(2)}mm;letter-spacing:.2mm;margin-bottom:1.5mm}
   .f{font-size:${fSize.toFixed(2)}mm;font-weight:800;line-height:1.2;margin-top:1mm}${landCss}
@@ -110,6 +127,15 @@ export function printPage({ campaign, cfg, tickets, playUrl, autoPrint, demo }) 
     // 直版轉 90 度：卡片原本的高度（現在是左右寬）縮到剛好等於可列印寬度
     document.querySelectorAll('.rcard').forEach(function(c){
       c.style.zoom=1; var s=${inner}*MM/c.offsetWidth; c.style.zoom=s;
+    });
+    // 直印固定大小：量內容原始大小，縮放到「高度＝卡片高度、最寬那行≦紙寬」，上下置中
+    document.querySelectorAll('.fcard').forEach(function(c){
+      c.style.zoom=1; c.style.width=${inner}*MM+'px'; c.parentNode.style.paddingTop='0px';
+      var H=c.offsetHeight, W=1;
+      c.querySelectorAll('.h>div,.f>div,.code,.qr svg').forEach(function(d){W=Math.max(W,d.getBoundingClientRect().width||0);}); // SVG 沒有 offsetWidth
+      var s=Math.min(${targetH}*MM/H, ${inner}*MM/W);
+      c.style.width=(${inner}*MM/s)+'px'; c.style.zoom=s;
+      c.parentNode.style.paddingTop=Math.max(0,((${targetH}+3)*MM-H*s)/2)+'px';
     });
     document.querySelectorAll('.t').forEach(function(t){h=Math.max(h,t.getBoundingClientRect().height);});
     var mm=Math.ceil(h*25.4/96)+2;
