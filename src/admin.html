@@ -82,7 +82,7 @@
     <button data-t="campaigns">🎨 活動</button><button data-t="home" class="on">總覽</button><button data-t="prizes">獎品</button><button data-t="serials">序號</button>
     <button data-t="rewards">領獎內容</button><button data-t="draws">抽獎紀錄</button><button data-t="import">從試算表匯入</button>
   </nav>
-  <span class="muted" style="margin-left:auto"><a id="lnkBoard" href="/board" target="_blank">📊 看板</a>・<a id="lnkPlay" href="/" target="_blank">刮刮樂頁</a>・<span id="ver"></span></span>
+  <span class="muted" style="margin-left:auto"><a href="/admin/qrcard" target="_blank">🧾 集點卡產生器</a>・<a id="lnkBoard" href="/board" target="_blank">📊 看板</a>・<a id="lnkPlay" href="/" target="_blank">刮刮樂頁</a>・<span id="ver"></span></span>
 </header>
 <main>
   <!-- 總覽 -->
@@ -236,6 +236,7 @@
 </div>
 <div id="toast"></div>
 
+<script src="/admin/card.js"></script>
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -496,88 +497,7 @@ $('#serQr').onclick = async () => {
   } catch (err) { toast(err.message); } finally { b.disabled = false; b.textContent = t; }
 };
 
-// ----- 套好的卡片圖（在瀏覽器用 canvas 畫，才有中文字型） -----
-let QR_LIB = null;
-async function qrLib() { if (!QR_LIB) QR_LIB = (await import('/admin/qrcode.mjs')).default; return QR_LIB; }
-const CARD_FONT = '"Microsoft JhengHei","微軟正黑體","PingFang TC","Noto Sans TC","Noto Sans CJK TC",sans-serif';
-// 與「直印・固定大小」相同的規則：內容依多寡縮放塞滿 寬×高，最寬一行不超出
-function cardLayout(cfg) {
-  const D = 1000; // 設計單位寬度
-  const H = { S: .075, M: .09, L: .105, XL: .125 }[cfg.headerSize || 'L'] * D, F = { S: .055, M: .068, L: .082, XL: .1 }[cfg.footerSize || 'M'] * D;
-  const parse = (t, size, weight) => String(t || '').replace(/\s+$/, '').split('\n').filter((l, i, a) => a.join('').trim()).map((l) => {
-    const k = l.startsWith('^') ? 1.3 : l.startsWith('~') ? .72 : 1;
-    return { text: k === 1 ? l : l.slice(1), size: size * k, weight };
-  });
-  return { D, head: parse(cfg.header, H, 900), foot: parse(cfg.footer, F, 800), qr: { XS: .36, S: .48, M: .62, L: .78 }[cfg.qr || 'M'] * D, code: cfg.showCode ? .045 * D : 0 };
-}
-function drawCard(canvas, cfg, code, url, px) {
-  const Q = QR_LIB(0, 'M'); Q.addData(url); Q.make();
-  const L = cardLayout(cfg), W = px;
-  const ctx = canvas.getContext('2d');
-  const font = (l) => `${l.weight} ${l.size}px ${CARD_FONT}`;
-  // 量原始大小（設計單位）
-  let maxW = L.qr, natH = 0;
-  const lh = (l) => l.size * 1.0;
-  for (const l of [...L.head, ...L.foot]) { ctx.font = font(l); maxW = Math.max(maxW, ctx.measureText(l.text).width); natH += lh(l); }
-  const gapA = L.D * .027, gapB = L.D * .014; // QR 上下間距
-  natH += gapA + L.qr + gapB + (L.code ? L.code * 1.3 : 0) + (L.foot.length ? L.D * .02 : 0);
-  let s, Hh;
-  if (cfg.height) { // 指定卡片高度：內容縮放塞滿 寬×高
-    Hh = Math.round(px * cfg.height / (cfg.width || 48));
-    s = Math.min(W * .92 / maxW, Hh * .91 / natH);
-  } else { // 跟原本的卡片圖一樣：正方形，內容高度佔 95%、置中（最寬一行不超過 92%）
-    s = Math.min(W * .95 / natH, W * .92 / maxW);
-    Hh = W;
-  }
-  // 外框補白邊成正方形（內容置中）
-  const side = Math.max(W, Hh);
-  canvas.width = side; canvas.height = side;
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, side, side);
-  ctx.translate((side - W) / 2, (side - Hh) / 2);
-  let y = (Hh - natH * s) / 2;
-  ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const line = (l) => { ctx.font = `${l.weight} ${l.size * s}px ${CARD_FONT}`; ctx.fillText(l.text, W / 2, y + lh(l) * s / 2); y += lh(l) * s; };
-  L.head.forEach(line);
-  y += gapA * s;
-  const n = Q.getModuleCount(), cell = Math.floor(L.qr * s / n) || 1, qs = cell * n, qx = Math.round((W - qs) / 2), qy = Math.round(y + (L.qr * s - qs) / 2);
-  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (Q.isDark(r, c)) ctx.fillRect(qx + c * cell, qy + r * cell, cell, cell);
-  y += L.qr * s + gapB * s;
-  if (L.code) { ctx.font = `600 ${L.code * s}px Consolas,"Courier New",monospace`; ctx.fillText(code, W / 2, y + L.code * 1.3 * s / 2); y += L.code * 1.3 * s; }
-  if (L.foot.length) y += L.D * .02 * s;
-  L.foot.forEach(line);
-}
-const toBlob = (cv) => new Promise((res) => cv.toBlob(res, 'image/png'));
-// 在 PNG 加上 DPI（pHYs）：不管圖多大，都標成跟原本一樣約 4cm 寬（472px＝300dpi）
-async function pngWithDpi(cv) {
-  const b = new Uint8Array(await (await toBlob(cv)).arrayBuffer());
-  const dpi = cv.width / (472 / 300), ppm = Math.round(dpi / 0.0254);
-  const ch = new Uint8Array(21), v = new DataView(ch.buffer);
-  v.setUint32(0, 9); ch.set([112, 72, 89, 115], 4); v.setUint32(8, ppm); v.setUint32(12, ppm); ch[16] = 1;
-  v.setUint32(17, crc32(ch.subarray(4, 17)));
-  const out = new Uint8Array(b.length + 21); out.set(b.subarray(0, 33)); out.set(ch, 33); out.set(b.subarray(33), 54); // 放在 IHDR 後面
-  return out;
-}
-// 瀏覽器端 ZIP（不壓縮）
-const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
-const crc32 = (b) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
-function makeZip(files) {
-  const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
-  for (const f of files) {
-    const name = enc.encode(f.name), data = f.data, crc = crc32(data);
-    const h = new DataView(new ArrayBuffer(30));
-    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true);
-    parts.push(new Uint8Array(h.buffer), name, data);
-    const c = new DataView(new ArrayBuffer(46));
-    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true); c.setUint32(42, off, true);
-    cen.push(new Uint8Array(c.buffer), name);
-    off += 30 + name.length + data.length;
-  }
-  const cdLen = cen.reduce((a, b) => a + b.length, 0), e = new DataView(new ArrayBuffer(22));
-  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cdLen, true); e.setUint32(16, off, true);
-  return new Blob([...parts, ...cen, new Uint8Array(e.buffer)], { type: 'application/zip' });
-}
-const csvText = (rows) => '\ufeff' + rows.map((r) => r.map((c) => { c = String(c ?? ''); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(',')).join('\n');
-function saveBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
+// 卡片圖繪圖程式在 /admin/card.js（與集點卡產生器共用）
 async function downloadCards(params, btn, codes) {
   const r = codes ? await api('/admin/api/serials/codes', { method: 'POST', body: JSON.stringify({ codes }) }) : await api('/admin/api/serials/codes?' + new URLSearchParams(params));
   if (!r.serials.length) throw new Error('沒有符合的序號');

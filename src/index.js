@@ -4,9 +4,11 @@ import ADMIN_HTML from './admin.html';
 import { printPage, cleanPrint, parsePrint } from './print.js';
 import { qrPng, zip } from './qrzip.js';
 import QRCODE_JS from './vendor/qrcode.mjs.txt'; // 給後台瀏覽器畫卡片圖用
+import CARD_JS from './card.js.txt'; // 卡片圖繪圖程式（後台、集點卡產生器共用）
+import QRCARD_HTML from './qrcard.html';
 import JSQR from './vendor/jsqr.min.js.txt'; // jsQR 1.4.0（Apache-2.0，見 vendor/jsqr.LICENSE.txt）
 
-const VERSION = '1.14.1';
+const VERSION = '1.15.0';
 const cleanNote = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
 // 獎品有沒有庫存：勾了「連動領獎內容」就看領獎內容池，否則看剩餘數量
 const IN_STOCK = '(CASE WHEN p.link_pool = 1 THEN EXISTS (SELECT 1 FROM rewards r WHERE r.campaign_id = p.campaign_id AND r.prize_name = p.name AND r.sent_at IS NULL) ELSE p.remaining > 0 END)';
@@ -237,6 +239,10 @@ const csvResponse = (rows, name) => new Response(csv(rows), {
 async function handleAdmin(request, env, url) {
   const db = env.DB, path = url.pathname, method = request.method;
   if (path === '/admin' || path === '/admin/') return html(ADMIN_HTML, { 'Cache-Control': 'no-store' });
+  // 不含資料的靜態檔，登入前也要能載入
+  if (path === '/admin/card.js') return new Response(CARD_JS, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' } });
+  if (path === '/admin/qrcode.mjs') return new Response(QRCODE_JS, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
+  if (path === '/admin/qrcard') return html(QRCARD_HTML, { 'Cache-Control': 'no-store' });
 
   if (path === '/admin/login' && method === 'POST') {
     const { password } = await request.json().catch(() => ({}));
@@ -491,8 +497,6 @@ Read-Host '按 Enter 關閉'
     const stmts = codes.map((c) => db.prepare('DELETE FROM serials WHERE code = ? AND used = 0 AND campaign_id = ?').bind(c, cid));
     return json({ ok: true, deleted: await runChunks(db, stmts) });
   }
-  // 後台畫卡片圖用的 QR 函式庫（ES module）
-  if (path === '/admin/qrcode.mjs') return new Response(QRCODE_JS, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
   // 依篩選條件列出序號（後台在瀏覽器畫「套好的卡片圖」用）
   if (path === '/admin/api/serials/codes') {
     const c = await needCampaign();

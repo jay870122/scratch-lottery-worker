@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>集點卡產生器</title>
+<style>
+  :root{--g:#4f46e5;--line:#e2e8f0;--muted:#64748b;--bg:#f8fafc}
+  *{box-sizing:border-box}[hidden]{display:none!important}
+  body{margin:0;font-family:"Microsoft JhengHei","微軟正黑體",system-ui,sans-serif;background:var(--bg);color:#1e293b;font-size:15px}
+  header{background:#fff;border-bottom:1px solid var(--line);padding:12px 20px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:5;flex-wrap:wrap}
+  header h1{margin:0;font-size:18px}header h1 span{color:var(--g)}
+  header a{color:var(--muted);text-decoration:none;font-size:14px}
+  main{max-width:1250px;margin:0 auto;padding:18px;display:grid;grid-template-columns:440px 1fr;gap:20px;align-items:start}
+  .card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-bottom:16px}
+  .card h2{margin:0 0 10px;font-size:16px}
+  label{display:block;font-size:13px;color:var(--muted);font-weight:700;margin:10px 0 4px}
+  textarea,input,select{font:inherit;border:1px solid var(--line);border-radius:10px;padding:8px 10px;width:100%;background:#fff}
+  textarea{resize:vertical;min-height:120px;font-size:14px;line-height:1.5}
+  .mono{font-family:ui-monospace,Consolas,monospace;font-size:13px;white-space:pre;overflow-x:auto}
+  #inLabels{white-space:pre;overflow-x:auto}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:none}.grow{flex:1!important;min-width:120px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 14px;cursor:pointer;font-weight:700}
+  button.pri{background:var(--g);border-color:var(--g);color:#fff}
+  button.ok{background:#059669;border-color:#059669;color:#fff}
+  button:disabled{opacity:.45;cursor:default}
+  .muted{color:var(--muted);font-size:13px}
+  .tip{background:#1e293b;color:#e2e8f0;border-radius:12px;padding:10px 14px;font-size:12.5px;line-height:1.7}
+  .tip code{background:#334155;padding:1px 6px;border-radius:5px}
+  #pv{width:100%;max-width:340px;display:block;margin:0 auto;border:1px solid var(--line);border-radius:10px;background:#fff}
+  #results{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+  .it{background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px;text-align:center}
+  .it img{width:100%;aspect-ratio:1;display:block;border-radius:6px}
+  .it span{display:block;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}
+  .empty{border:2px dashed var(--line);border-radius:18px;padding:80px 20px;text-align:center;color:#94a3b8}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 18px;border-radius:999px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none}
+  #toast.on{opacity:1}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><h1>🧾 集點卡產生器 <span>QR → 集點卡圖</span></h1><span style="flex:1"></span><a href="/admin">← 回後台</a></header>
+<main>
+  <div>
+    <div class="card">
+      <h2>1. 貼上 QR 碼內容</h2>
+      <div class="grid2">
+        <div><label>QR 碼內容（一行一個，例如集點網址）</label><textarea id="inContent" class="mono" rows="10" placeholder="https://lihi.cc/xxxx&#10;https://lihi.cc/yyyy"></textarea></div>
+        <div><label>標籤（選填，一行對一個；當檔名）</label><textarea id="inLabels" rows="10" placeholder="LINE001&#10;LINE002"></textarea></div>
+      </div>
+      <div class="row" style="margin-top:8px"><span class="muted" id="countInfo">0 個</span><span class="grow"></span>
+        <label style="display:flex;align-items:center;gap:6px;margin:0;color:#1e293b;font-weight:400"><input type="checkbox" id="labelOnCard" style="width:auto">標籤印在 QR 下方</label></div>
+    </div>
+
+    <div class="card">
+      <h2>2. 集點卡版面</h2>
+      <div class="row"><select id="tplPick" class="grow"><option value="">套用範本…</option></select><button type="button" id="tplReset">還原集點卡預設</button></div>
+      <label>QR 上方文字（行首 <b>^</b> 大一號、<b>~</b> 小一號）</label>
+      <textarea id="header" rows="6"></textarea>
+      <label>QR 下方文字</label>
+      <textarea id="footer" rows="7"></textarea>
+      <div class="grid4" style="margin-top:6px">
+        <div><label>QR 大小</label><select id="qr"><option value="XS">特小</option><option value="S">小</option><option value="M">中</option><option value="L">大</option></select></div>
+        <div><label>上方字</label><select id="headerSize"><option value="S">小</option><option value="M">中</option><option value="L">大</option><option value="XL">特大</option></select></div>
+        <div><label>下方字</label><select id="footerSize"><option value="S">小</option><option value="M">中</option><option value="L">大</option><option value="XL">特大</option></select></div>
+        <div><label>圖片大小</label><select id="px"><option value="472">472px（原本）</option><option value="600">600px</option><option value="1000">1000px</option></select></div>
+      </div>
+      <p class="muted" style="margin:8px 0 0">版面會自動存在這台電腦，下次打開還在。</p>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <div class="row"><h2 style="margin:0">預覽</h2><span class="grow"></span>
+        <button class="pri" id="genBtn">✨ 產生集點卡</button><button class="ok" id="zipBtn" disabled>⬇️ 下載 ZIP</button></div>
+      <div class="grid2" style="margin-top:12px;align-items:start">
+        <div><canvas id="pv"></canvas><p class="muted" style="text-align:center;margin:6px 0 0">改文字或大小會即時更新（用第一行內容預覽）</p></div>
+        <div class="tip">
+          <b>怎麼用</b><br>
+          ① 左邊貼上 QR 碼網址，一行一個<br>
+          ② 照需要改上方／下方文字<br>
+          ③ 按「產生集點卡」，再按「下載 ZIP」<br><br>
+          <b>小技巧</b><br>
+          行首加 <code>^</code>：那行印大字（例如 <code>^1點</code>）<br>
+          行首加 <code>~</code>：那行印小字<br>
+          圖片是正方形、標 300 DPI，跟原本的集點卡圖一樣大小。
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row"><h2 style="margin:0">產生結果 <span class="muted" id="resCount"></span></h2><span class="grow"></span><button id="clearBtn">清空</button></div>
+      <div id="results" style="margin-top:12px"><div class="empty" style="grid-column:1/-1">貼上 QR 碼內容後按「產生集點卡」</div></div>
+    </div>
+  </div>
+</main>
+<div id="toast"></div>
+<script src="/admin/card.js"></script>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2400); }
+
+// 集點卡預設版面（照原本的 LINE 集點卡）
+const DEFAULT_TPL = {
+  header: '曼鯊鯊餐坊\n◦LINE集點卡\n^1點\n~立即掃描!\n~獲得線上點數!\n~(一次性QR碼)',
+  footer: '集滿10點送9折卷\n集滿40點\n免費請您吃主餐!\n掃描有效期限:\n2027/01/01\n點數有效期限:\n掃描後六個月',
+  qr: 'S', headerSize: 'L', footerSize: 'M',
+};
+const FIELDS = ['header', 'footer', 'qr', 'headerSize', 'footerSize'];
+const KEY = 'qrcard_tpl_v1';
+function setTpl(t) { FIELDS.forEach((k) => { $('#' + k).value = t[k] ?? DEFAULT_TPL[k]; }); }
+function getTpl() { return Object.fromEntries(FIELDS.map((k) => [k, $('#' + k).value])); }
+try { setTpl({ ...DEFAULT_TPL, ...JSON.parse(localStorage.getItem(KEY) || '{}') }); } catch { setTpl(DEFAULT_TPL); }
+try { const px = localStorage.getItem(KEY + '_px'); if (px) $('#px').value = px; } catch {}
+
+// 也可以套用刮刮樂活動的列印版面當範本
+let CAMPS = [];
+fetch('/admin/api/campaigns').then((r) => r.json()).then((d) => {
+  if (!d.ok) { if (d.login) location.href = '/admin'; return; }
+  CAMPS = d.campaigns;
+  $('#tplPick').innerHTML = '<option value="">套用範本…</option><option value="default">LINE 集點卡（預設）</option>' + CAMPS.map((c) => `<option value="${c.id}">刮刮樂：${esc(c.name)}</option>`).join('');
+}).catch(() => {});
+$('#tplPick').onchange = () => {
+  const v = $('#tplPick').value; if (!v) return;
+  const c = v === 'default' ? DEFAULT_TPL : CAMPS.find((x) => String(x.id) === v)?.print_cfg;
+  if (c) { setTpl({ ...DEFAULT_TPL, ...c }); saveTpl(); preview(); toast('已套用範本'); }
+  $('#tplPick').value = '';
+};
+$('#tplReset').onclick = () => { setTpl(DEFAULT_TPL); saveTpl(); preview(); toast('已還原集點卡預設'); };
+function saveTpl() { try { localStorage.setItem(KEY, JSON.stringify(getTpl())); localStorage.setItem(KEY + '_px', $('#px').value); } catch {} }
+
+const items = () => {
+  const c = $('#inContent').value.split('\n').map((x) => x.trim()), l = $('#inLabels').value.split('\n').map((x) => x.trim());
+  return c.map((content, i) => ({ content, label: l[i] || '' })).filter((x) => x.content);
+};
+const cfgFor = (label) => ({ ...getTpl(), width: 48, height: 0, showCode: !!(label && $('#labelOnCard').checked) });
+
+// 預覽（第一行內容；沒有內容時用範例網址）
+let pvT;
+async function preview() {
+  await qrLib(); await document.fonts.ready;
+  const it = items()[0] || { content: 'https://example.com/LINE0001', label: 'LINE0001' };
+  drawCard($('#pv'), cfgFor(it.label), it.label, it.content, Number($('#px').value));
+}
+const later = () => { clearTimeout(pvT); pvT = setTimeout(() => { saveTpl(); preview(); }, 150); };
+['#header', '#footer', '#qr', '#headerSize', '#footerSize', '#px', '#labelOnCard', '#inContent', '#inLabels'].forEach((s) => $(s).addEventListener('input', later));
+['#inContent', '#inLabels'].forEach((s) => $(s).addEventListener('input', () => { $('#countInfo').textContent = items().length + ' 個'; }));
+preview();
+
+// 產生
+let RESULT = [];
+const fileName = (it, i, used) => {
+  let base = (it.label || 'QR_' + String(i + 1).padStart(3, '0')).replace(/[\\/:*?"<>|]/g, '_');
+  let n = base, k = 2; while (used.has(n)) n = base + '_' + k++;
+  used.add(n); return n + '.png';
+};
+$('#genBtn').onclick = async () => {
+  const list = items();
+  if (!list.length) return toast('請先貼上 QR 碼內容');
+  if (list.length > 2000) return toast('一次最多 2000 個');
+  const b = $('#genBtn'); b.disabled = true; $('#zipBtn').disabled = true;
+  await qrLib(); await document.fonts.ready;
+  RESULT = []; const box = $('#results'); box.innerHTML = '';
+  const cv = document.createElement('canvas'), used = new Set(), px = Number($('#px').value);
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      drawCard(cv, cfgFor(it.label), it.label, it.content, px);
+      const name = fileName(it, i, used);
+      RESULT.push({ name, data: await pngWithDpi(cv), content: it.content, label: it.label });
+      if (i < 200) box.insertAdjacentHTML('beforeend', `<div class="it"><img src="${cv.toDataURL('image/png')}" alt=""><span title="${esc(it.content)}">${esc(name)}</span></div>`);
+      if (i % 20 === 0) { b.textContent = '產生中 ' + (i + 1) + '/' + list.length; await new Promise((r) => setTimeout(r)); }
+    }
+    if (list.length > 200) box.insertAdjacentHTML('beforeend', `<div class="it" style="display:grid;place-items:center;color:#64748b">另有 ${list.length - 200} 張<br>（下載 ZIP 會全部包含）</div>`);
+    $('#resCount').textContent = RESULT.length + ' 張'; $('#zipBtn').disabled = false;
+    toast('已產生 ' + RESULT.length + ' 張集點卡');
+  } catch (err) { toast('產生失敗：' + err.message); }
+  finally { b.disabled = false; b.textContent = '✨ 產生集點卡'; }
+};
+$('#zipBtn').onclick = () => {
+  if (!RESULT.length) return;
+  const files = RESULT.map((r) => ({ name: r.name, data: r.data }));
+  files.push({ name: '清單.csv', data: new TextEncoder().encode(csvText([['檔名', 'QR 內容', '標籤'], ...RESULT.map((r) => [r.name, r.content, r.label])])) });
+  const d = new Date(), st = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '-' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0');
+  saveBlob(makeZip(files), `集點卡-${RESULT.length}張-${st}.zip`);
+};
+$('#clearBtn').onclick = () => { RESULT = []; $('#results').innerHTML = '<div class="empty" style="grid-column:1/-1">貼上 QR 碼內容後按「產生集點卡」</div>'; $('#resCount').textContent = ''; $('#zipBtn').disabled = true; };
+</script>
+</body>
+</html>
