@@ -14,6 +14,7 @@ export const DEFAULT_PRINT = {
   height: 0,          // fit：卡片高度 mm（0＝跟紙寬一樣，正方形）
   flip: false,        // rotate 時改轉另一邊
   scale: 100,         // 整體縮放 %（30～100），紙長跟著變短
+  textWidth: 100,     // 文字寬度 %（只把字橫向拉寬／壓窄，QR 不變）
 };
 
 export function cleanPrint(p) {
@@ -29,6 +30,7 @@ export function cleanPrint(p) {
   if (Number(p?.height) >= 20 && Number(p?.height) <= 200) o.height = Math.round(Number(p.height)); else if (p && 'height' in p) o.height = 0;
   if (typeof p?.flip === 'boolean') o.flip = p.flip;
   if (Number(p?.scale) >= 30 && Number(p?.scale) <= 100) o.scale = Math.round(Number(p.scale));
+  if (Number(p?.textWidth) >= 50 && Number(p?.textWidth) <= 250) o.textWidth = Math.round(Number(p.textWidth));
   return o;
 }
 export function parsePrint(s) { try { return cleanPrint(JSON.parse(s || '{}')); } catch { return { ...DEFAULT_PRINT }; } }
@@ -59,7 +61,8 @@ export function printPage({ campaign, cfg, tickets, playUrl, autoPrint, demo }) 
   const lines = (t) => t.replace(/\s+$/, '').split('\n').map((l) => {
     const cls = l.startsWith('~') ? 'sm' : l.startsWith('^') ? 'lg' : '';
     const txt = cls ? l.slice(1) : l;
-    return `<div${cls ? ` class="${cls}"` : ''}>${esc(txt) || '&nbsp;'}</div>`;
+    const k = (cfg.textWidth || 100) / 100;
+    return `<div${cls ? ` class="${cls}"` : ''}>${k !== 1 && txt ? `<span style="display:inline-block;transform:scaleX(${k})">${esc(txt)}</span>` : esc(txt) || '&nbsp;'}</div>`;
   }).join('');
   const sep = playUrl.includes('?') ? '&' : '?';
   const cards = tickets.map((code) => {

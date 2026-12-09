@@ -123,7 +123,7 @@
       <h2>⬇️ 產生 QR 碼下載</h2>
       <div class="row"><span>產生</span><input id="qzCount" type="number" min="1" max="2000" value="100" style="width:100px"><span>組新序號，備註</span><input id="qzNote" class="grow" maxlength="60" placeholder="選填，例如：門市發放" list="noteList">
         <select id="qzPx" style="width:auto" title="圖片大小（卡片圖一律標成約 4cm 寬，跟原本一樣）"><option value="472" selected>跟原本一樣 472px</option><option value="300">小圖 300px</option><option value="600">中圖 600px</option><option value="1000">大圖 1000px</option></select>
-        <select id="cdMode" style="width:auto" title="卡片圖的字和 QR 大小"><option value="width" selected>卡片圖：跟 LINE 集點卡同寬（字多時圖變長）</option><option value="square">卡片圖：正方形（字多時整體縮小）</option></select>
+        <select id="cdMode" style="width:auto" title="卡片圖的字和 QR 大小"><option value="square" selected>卡片圖：固定正方形</option><option value="width">卡片圖：跟 LINE 集點卡同寬（字多時圖變長）</option></select>
         <button class="pri" id="qzNew">產生並下載 QR</button><button class="pri" id="cdNew">產生並下載卡片圖</button><button id="cdPreview">👀 預覽卡片圖</button></div>
       <p class="muted" style="margin-bottom:0"><b>QR</b>：每個序號一張只有 QR 碼的 PNG。<b>卡片圖</b>：每個序號一張套好文字的完整卡片（上方文字＋QR＋下方文字），文字和大小在「🎨 活動 → 編輯 → 列印版面」設定。兩種 ZIP 都附「清單.csv」，檔名＝序號。已經有的序號可在下方列表篩選後下載。</p>
     </div>
@@ -215,7 +215,8 @@
             <span>上方字</span><select id="prHs" style="width:auto"><option value="S">小</option><option value="M">中</option><option value="L">大</option><option value="XL">特大</option></select>
             <span>下方字</span><select id="prFs" style="width:auto"><option value="S">小</option><option value="M">中</option><option value="L">大</option><option value="XL">特大</option></select>
             <label style="display:flex;align-items:center;gap:6px;margin:0;color:#1f2937;font-weight:400"><input type="checkbox" id="prCode" style="width:auto">QR 下方印序號</label>
-            <button type="button" id="prPreview">👀 預覽列印版面</button>
+            <span title="只把字橫向拉寬或壓窄，QR 和字高不變。卡片圖固定正方形、字多被縮小時，可以拉寬讓字看起來一樣寬">文字寬度</span><select id="prTw" style="width:auto"><option value="80">80%</option><option value="90">90%</option><option value="100">100%（原本）</option><option value="110">110%</option><option value="120">120%</option><option value="130">130%</option><option value="140">140%</option><option value="150">150%</option><option value="170">170%</option><option value="200">200%</option></select>
+            <button type="button" id="prPreview">👀 預覽列印版面</button><button type="button" id="prCardPv">🖼️ 預覽卡片圖</button>
           </div>
           <label>結束時間（台灣時間，留空＝不限；時間到後未使用的序號不能再刮，已刮過的仍可查看結果）</label>
           <div class="row"><input type="datetime-local" id="ceEnd" style="width:auto"><button type="button" id="ceEndClear" style="padding:5px 10px">清除</button></div>
@@ -516,8 +517,8 @@ $('#serQr').onclick = async () => {
 
 // 卡片圖繪圖程式在 /admin/card.js（與集點卡產生器共用）
 const cardCfg = (p) => ({ ...p, height: 0, sameWidth: $('#cdMode').value === 'width' });
-try { const m = localStorage.getItem('scratch_card_mode'); if (m) $('#cdMode').value = m; } catch {}
-$('#cdMode').onchange = () => { try { localStorage.setItem('scratch_card_mode', $('#cdMode').value); } catch {} };
+try { const m = localStorage.getItem('scratch_card_mode2'); if (m) $('#cdMode').value = m; } catch {}
+$('#cdMode').onchange = () => { try { localStorage.setItem('scratch_card_mode2', $('#cdMode').value); } catch {} };
 async function downloadCards(params, btn, codes) {
   const r = codes ? await api('/admin/api/serials/codes', { method: 'POST', body: JSON.stringify({ codes }) }) : await api('/admin/api/serials/codes?' + new URLSearchParams(params));
   if (!r.serials.length) throw new Error('沒有符合的序號');
@@ -551,12 +552,19 @@ $('#serCard').onclick = async () => {
 $('#cdPreview').onclick = async () => {
   try {
     await qrLib(); await document.fonts.ready;
-    const c = CAMPS.find((x) => x.id === CID), cv = document.createElement('canvas');
-    drawCard(cv, cardCfg(c.print_cfg), 'LINEDEMO0001', location.origin + '/?code=LINEDEMO0001', Number($('#qzPx').value) || 600);
-    const w = window.open('', '_blank', 'width=520,height=640');
-    w.document.write('<title>卡片圖預覽</title><body style="margin:0;background:#e5e7eb;display:grid;place-items:center;min-height:100vh"><img style="max-width:94vw;max-height:94vh;box-shadow:0 2px 12px rgba(0,0,0,.2)" src="' + cv.toDataURL('image/png') + '"></body>');
+    const c = CAMPS.find((x) => x.id === CID); showCardPreview(c.print_cfg);
   } catch (err) { toast(err.message); }
 };
+async function showCardPreview(cfg) {
+  await qrLib(); await document.fonts.ready;
+  {
+    const cv = document.createElement('canvas');
+    drawCard(cv, cardCfg(cfg), 'LINEDEMO0001', location.origin + '/?code=LINEDEMO0001', Number($('#qzPx').value) || 600);
+    const w = window.open('', '_blank', 'width=520,height=640');
+    w.document.write('<title>卡片圖預覽</title><body style="margin:0;background:#e5e7eb;display:grid;place-items:center;min-height:100vh"><img style="max-width:94vw;max-height:94vh;box-shadow:0 2px 12px rgba(0,0,0,.2)" src="' + cv.toDataURL('image/png') + '"></body>');
+  }
+}
+$('#prCardPv').onclick = () => showCardPreview(getPrintCfg()).catch((err) => toast(err.message));
 
 $('#serDel').onclick = async () => {
   const picked = selCodes();
@@ -703,8 +711,8 @@ const fromLocalInput = (v) => (v ? new Date(v + ':00+08:00').getTime() : null);
 const fmtShort = (ms) => toLocalInput(ms).replace('T', ' ').replace(/-/g, '/');
 const statusTag = (c) => !c.active ? '<span class="tag">已停用</span>' : c.end_at && Date.now() >= c.end_at ? '<span class="tag t-used">已結束</span>' : '<span class="tag t-ok">進行中</span>';
 $('#ceEndClear').onclick = () => { $('#ceEnd').value = ''; };
-function setPrintCfg(p) { $('#prHeader').value = p.header || ''; $('#prFooter').value = p.footer || ''; $('#prWidth').value = String(p.width || 80); $('#prQr').value = p.qr || 'M'; $('#prHs').value = p.headerSize || 'L'; $('#prFs').value = p.footerSize || 'M'; $('#prCode').checked = p.showCode !== false; $('#prOrient').value = p.orient || 'portrait'; $('#prScale').value = String(p.scale || 100); $('#prFlip').checked = !!p.flip; $('#prHeight').value = p.height || ''; }
-function getPrintCfg() { return { header: $('#prHeader').value, footer: $('#prFooter').value, width: Number($('#prWidth').value), qr: $('#prQr').value, headerSize: $('#prHs').value, footerSize: $('#prFs').value, showCode: $('#prCode').checked, orient: $('#prOrient').value, scale: Number($('#prScale').value), flip: $('#prFlip').checked, height: Number($('#prHeight').value) || 0 }; }
+function setPrintCfg(p) { $('#prHeader').value = p.header || ''; $('#prFooter').value = p.footer || ''; $('#prWidth').value = String(p.width || 80); $('#prQr').value = p.qr || 'M'; $('#prHs').value = p.headerSize || 'L'; $('#prFs').value = p.footerSize || 'M'; $('#prCode').checked = p.showCode !== false; $('#prOrient').value = p.orient || 'portrait'; $('#prScale').value = String(p.scale || 100); $('#prFlip').checked = !!p.flip; $('#prHeight').value = p.height || ''; $('#prTw').value = String(p.textWidth || 100); if (!$('#prTw').value) $('#prTw').value = '100'; }
+function getPrintCfg() { return { header: $('#prHeader').value, footer: $('#prFooter').value, width: Number($('#prWidth').value), qr: $('#prQr').value, headerSize: $('#prHs').value, footerSize: $('#prFs').value, showCode: $('#prCode').checked, orient: $('#prOrient').value, scale: Number($('#prScale').value), flip: $('#prFlip').checked, height: Number($('#prHeight').value) || 0, textWidth: Number($('#prTw').value) || 100 }; }
 $('#prPreview').onclick = () => { const cid = editId || CID || DEFAULT_ID; window.open('/admin/print?' + new URLSearchParams({ cid, demo: 1, cfg: JSON.stringify(getPrintCfg()) }), '_blank', 'width=420,height=760'); };
 const COLOR_IDS = { main: '#cMain', accent: '#cAccent', bg1: '#cBg1', bg2: '#cBg2', scratch: '#cScratch' };
 function setColors(t) { for (const [k, id] of Object.entries(COLOR_IDS)) $(id).value = t[k]; }
