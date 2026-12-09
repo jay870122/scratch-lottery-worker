@@ -1,4 +1,5 @@
 import PLAY_HTML from './play.html';
+import { ICONS } from './icons.js';
 import BOARD_HTML from './board.html';
 import ADMIN_HTML from './admin.html';
 import { printPage, cleanPrint, parsePrint } from './print.js';
@@ -8,7 +9,7 @@ import CARD_JS from './card.js.txt'; // 卡片圖繪圖程式（後台、集點�
 import QRCARD_HTML from './qrcard.html';
 import JSQR from './vendor/jsqr.min.js.txt'; // jsQR 1.4.0（Apache-2.0，見 vendor/jsqr.LICENSE.txt）
 
-const VERSION = '1.17.0';
+const VERSION = '1.17.1';
 const cleanNote = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
 // 獎品有沒有庫存：勾了「連動領獎內容」就看領獎內容池，否則看剩餘數量
 const IN_STOCK = '(CASE WHEN p.link_pool = 1 THEN EXISTS (SELECT 1 FROM rewards r WHERE r.campaign_id = p.campaign_id AND r.prize_name = p.name AND r.sent_at IS NULL) ELSE p.remaining > 0 END)';
@@ -693,7 +694,8 @@ export default {
       if (path === '/health') return json({ ok: true, version: VERSION });
       if (path === '/api' || path === '/exec') return await handleApi(env, url);
       if (path === '/jsqr.js') return new Response(JSQR, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=604800' } });
-      if (path === '/favicon.ico') return new Response(null, { status: 204 });
+      if (path === '/favicon.ico') return Response.redirect(url.origin + '/favicon.png', 301);
+      if (ICONS[path]) return new Response(ICONS[path], { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } });
       if (path === '/board') return html(BOARD_HTML, { 'Cache-Control': 'no-store' });
       if (path.startsWith('/admin')) return await handleAdmin(request, env, url);
       if (path === '/' || path === '/index.html') {
