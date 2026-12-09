@@ -81,7 +81,7 @@
   <h1>🎟️ 刮刮樂後台</h1>
   <select id="campSel" title="目前管理的活動"></select>
   <nav id="tabs">
-    <button data-t="campaigns">🎨 活動</button><button data-t="home" class="on">總覽</button><button data-t="prizes">獎品</button><button data-t="serials">序號</button>
+    <button data-t="campaigns">🎨 活動設定</button><button data-t="home" class="on">總覽</button><button data-t="prizes">獎品</button><button data-t="serials">序號</button>
     <button data-t="rewards">領獎內容</button><button data-t="draws">抽獎紀錄</button><button data-t="import">從試算表匯入</button>
   </nav>
   <span class="muted" style="margin-left:auto"><a href="/admin/qrcard" target="_blank">🧾 集點卡產生器</a>・<a id="lnkBoard" href="/board" target="_blank">📊 看板</a>・<a id="lnkPlay" href="/" target="_blank">刮刮樂頁</a>・<span id="ver"></span></span>
@@ -95,7 +95,8 @@
       <div class="stat"><span class="muted">序號已用／總數</span><b id="sSerial">–</b></div>
       <div class="stat"><span class="muted">獎品剩餘總數</span><b id="sLeft">–</b></div>
     </div>
-    <div class="card" style="margin-top:16px"><h2>獎品狀況</h2><div id="homePrizes"></div></div>
+    <div class="row muted" style="margin-top:10px;font-size:13px"><label style="display:flex;align-items:center;gap:6px;margin:0;font-weight:400"><input type="checkbox" id="homeAuto" checked style="width:auto">每 10 秒自動更新</label><span id="homeAt"></span></div>
+    <div class="card" style="margin-top:10px"><h2>獎品狀況</h2><div id="homePrizes"></div></div>
     <div class="card"><h2>這個活動</h2><div id="homeCamp"></div></div>
   </section>
 
@@ -103,7 +104,7 @@
   <section data-p="prizes" hidden>
     <div class="card">
       <h2>獎品設定</h2>
-      <p class="muted" style="margin-top:0">加權抽獎：每個獎品的機率 ＝ 自己的權重 ÷ 所有「還有庫存」獎品的權重總和。權重不用加起來等於 100，例如 1 和 3 就是 25% 和 75%。某個獎品抽完時，它的機率會按比例分給其他獎品。所有獎品都抽完時發「保底獎」（在「🎨 活動」設定）。</p>
+      <p class="muted" style="margin-top:0">加權抽獎：每個獎品的機率 ＝ 自己的權重 ÷ 所有「還有庫存」獎品的權重總和。權重不用加起來等於 100，例如 1 和 3 就是 25% 和 75%。某個獎品抽完時，它的機率會按比例分給其他獎品。所有獎品都抽完時發「保底獎」（在「🎨 活動設定」設定）。</p>
       <div style="overflow-x:auto"><table class="pz"><thead><tr><th>排序</th><th>獎品名稱</th><th class="num">權重</th><th class="num">目前機率</th><th class="num">剩餘</th><th>文字顏色</th><th class="hide-m">領獎內容</th><th>啟用</th><th></th></tr></thead><tbody id="pzRows"></tbody></table></div>
       <div class="row" style="margin-top:10px"><button id="pzAdd">＋ 新增獎品</button><span class="grow"></span><span id="pzSum" class="tag"></span><button class="pri" id="pzSave">儲存獎品</button></div>
       <div class="err" id="pzErr"></div>
@@ -185,7 +186,7 @@
       <div class="camps" id="campList"></div>
     </div>
     <div class="card" id="campEdit" hidden>
-      <div class="row"><h2 style="margin:0" id="ceTitle">編輯活動</h2><span class="grow"></span><button id="ceBack">← 回活動列表</button></div>
+      <div class="row"><h2 style="margin:0" id="ceTitle">編輯活動</h2><span class="grow"></span><button id="ceBack">📋 所有活動／新增活動</button></div>
       <div class="ed" style="margin-top:8px">
         <div>
           <label>活動名稱（後台用）</label><input id="ceName" maxlength="40" placeholder="例如：聖誕節抽獎">
@@ -273,7 +274,7 @@ function showTab(t) {
 }
 function go(t) {
   showTab(t);
-  ({ campaigns: loadCampaigns, home: loadHome, prizes: loadPrizes, serials: () => loadSerials(true), rewards: () => loadRewards(true), draws: () => loadDraws(true), import: () => { $('#imCamp').textContent = OV?.campaign.name || ''; } })[t]();
+  ({ campaigns: () => loadCampList().then(() => openCampaign(CID)), home: loadHome, prizes: loadPrizes, serials: () => loadSerials(true), rewards: () => loadRewards(true), draws: () => loadDraws(true), import: () => { $('#imCamp').textContent = OV?.campaign.name || ''; } })[t]();
 }
 
 let OV = null;
@@ -287,12 +288,13 @@ async function loadCampList() {
   $('#campSel').value = CID;
   $('#lnkPlay').href = '/?c=' + CID; $('#lnkBoard').href = '/board?c=' + CID;
 }
-$('#campSel').onchange = async () => { SEL.clear(); CID = Number($('#campSel').value); localStorage.setItem('scratch_cid', CID); await loadCampList(); await overview(); go(tab === 'campaigns' ? 'home' : tab); };
+$('#campSel').onchange = async () => { SEL.clear(); CID = Number($('#campSel').value); localStorage.setItem('scratch_cid', CID); await loadCampList(); await overview(); go(tab); };
 async function start() { $('#app').hidden = false; await loadCampList(); await overview(); go(tab); }
 
 // ----- 總覽 -----
 async function loadHome() {
   const o = await overview();
+  $('#homeAt').textContent = '・最後更新 ' + new Date().toLocaleTimeString('zh-TW', { hour12: false });
   $('#sToday').textContent = o.draws.today; $('#sDraws').textContent = o.draws.total;
   $('#sSerial').textContent = o.serials.used + '／' + o.serials.total;
   $('#sLeft').textContent = o.prizes.filter((p) => p.active).reduce((a, p) => a + p.left, 0);
@@ -300,12 +302,22 @@ async function loadHome() {
     o.prizes.map((p, i, all) => `<tr><td><b style="color:${esc(p.color || 'inherit')}">${esc(p.name)}</b>${p.active ? '' : ' <span class="tag">停用</span>'}</td><td class="num">${+Number(p.weight).toFixed(6)}</td><td class="num">${pctText(pctOf(all)[i])}</td><td class="num">${p.won}</td><td class="num">${p.left}${p.link_pool ? ' <span class="tag" title="跟領獎內容連動">🔗</span>' : ''}</td>
       <td class="num">${p.pool_total ? `<span class="tag ${!p.link_pool && p.pool_left < p.remaining ? 't-warn' : 't-ok'}">${p.pool_left}／${p.pool_total}</span>` : '<span class="muted">不發內容</span>'}</td></tr>`).join('') + '</tbody></table>' +
     (o.prizes.some((p) => !p.link_pool && p.pool_total && p.pool_left < p.remaining) ? '<p class="muted">🟠 橘色：領獎內容比剩餘獎品少，之後抽中的人會拿不到內容，請到「領獎內容」補上。</p>' : '') +
-    `<p class="muted">保底獎：<b>${esc(o.campaign.fallback || '未中獎')}</b>（所有獎品抽完時發出，可在「🎨 活動」修改）</p>`
+    `<p class="muted">保底獎：<b>${esc(o.campaign.fallback || '未中獎')}</b>（所有獎品抽完時發出，可在「🎨 活動設定」修改）</p>`
     : '<p class="muted">還沒有獎品，請到「獎品」新增。</p>';
   const c = o.campaign;
   $('#homeCamp').innerHTML = `<p style="margin-top:0"><b>${esc(c.title)}</b> ${statusTag(c)}${c.end_at ? ` <span class="muted">⏰ ${Date.now() >= c.end_at ? '已於' : '結束於'} ${fmtShort(c.end_at)}</span>` : ''} ${c.id === DEFAULT_ID ? '<span class="tag">預設活動</span>' : ''}</p>
     <div class="row"><a class="btn" href="/?c=${c.id}" target="_blank">打開刮刮樂頁</a><a class="btn" href="/board?c=${c.id}" target="_blank">📊 這個活動的看板</a><a class="btn" href="${adminUrl('/admin/api/serials/export')}">下載序號 CSV</a><button onclick="openCampaign(${c.id})">🎨 編輯外觀</button></div>`;
 }
+
+// 總覽自動更新：只在停留在總覽、且分頁在前景時更新
+let homeBusy = false;
+setInterval(async () => {
+  if (tab !== 'home' || document.hidden || !$('#homeAuto').checked || homeBusy) return;
+  homeBusy = true; try { await loadHome(); } catch {} finally { homeBusy = false; }
+}, 10000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && tab === 'home' && $('#homeAuto').checked) loadHome().catch(() => {}); });
+try { $('#homeAuto').checked = localStorage.getItem('scratch_home_auto') !== '0'; } catch {}
+$('#homeAuto').onchange = () => { try { localStorage.setItem('scratch_home_auto', $('#homeAuto').checked ? '1' : '0'); } catch {} };
 
 // ----- 獎品 -----
 function pzRow(p = {}) {
@@ -758,7 +770,8 @@ $('#ceSave').onclick = async () => {
       scratch_text: $('#ceScratch').value, hint_text: $('#ceHint').value, fallback: $('#ceFallback').value, theme: getColors(), active: $('#ceActive').checked, end_at: fromLocalInput($('#ceEnd').value), print_cfg: getPrintCfg(),
       copy_from: editId ? null : $('#ceCopy').value || null }) });
     toast(editId ? '已儲存' : '已建立活動'); if (!editId) { CID = r.id; localStorage.setItem('scratch_cid', CID); }
-    await loadCampList(); await overview(); loadCampaigns();
+    const keep = editId || r.id;
+    await loadCampList(); await overview(); openCampaign(keep);
   } catch (err) { $('#ceErr').textContent = err.message; }
 };
 
