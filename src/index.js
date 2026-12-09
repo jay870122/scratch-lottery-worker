@@ -8,7 +8,7 @@ import CARD_JS from './card.js.txt'; // 卡片圖繪圖程式（後台、集點�
 import QRCARD_HTML from './qrcard.html';
 import JSQR from './vendor/jsqr.min.js.txt'; // jsQR 1.4.0（Apache-2.0，見 vendor/jsqr.LICENSE.txt）
 
-const VERSION = '1.16.0';
+const VERSION = '1.17.0';
 const cleanNote = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
 // 獎品有沒有庫存：勾了「連動領獎內容」就看領獎內容池，否則看剩餘數量
 const IN_STOCK = '(CASE WHEN p.link_pool = 1 THEN EXISTS (SELECT 1 FROM rewards r WHERE r.campaign_id = p.campaign_id AND r.prize_name = p.name AND r.sent_at IS NULL) ELSE p.remaining > 0 END)';
@@ -579,6 +579,7 @@ Read-Host '按 Enter 關閉'
     if (q('prize')) { where.push('prize_name = ?'); args.push(q('prize')); }
     if (q('status') === 'sent') where.push('sent_at IS NOT NULL');
     if (q('status') === 'unsent') where.push('sent_at IS NULL');
+    if (q('q')) { where.push("(content LIKE ? ESCAPE '\\' OR serial LIKE ? ESCAPE '\\')"); const k = '%' + q('q').replace(/[\\%_]/g, '\\$&') + '%'; args.push(k, k); }
     const w = 'WHERE ' + where.join(' AND ');
     const { results } = await db.prepare(`SELECT id, prize_name, content, serial, sent_at FROM rewards ${w} ORDER BY id DESC LIMIT 300 OFFSET ?`).bind(...args, Number(q('offset')) || 0).all();
     const total = await db.prepare(`SELECT COUNT(*) AS n FROM rewards ${w}`).bind(...args).first();
@@ -601,6 +602,26 @@ Read-Host '按 Enter 關閉'
       }
     }
     return json({ ok: true, added: await runChunks(db, stmts) });
+  }
+  if (path === '/admin/api/rewards/bulk' && method === 'POST') {
+    await needCampaign();
+    const ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter(Boolean);
+    if (!ids.length) return json({ ok: true, changed: 0 });
+    const list = JSON.stringify(ids), now = Date.now();
+    let stmt;
+    if (body.action === 'move') {
+      const prize = String(body.prize || '').trim();
+      const p = prize && (await db.prepare('SELECT 1 FROM prizes WHERE campaign_id = ? AND name = ?').bind(cid, prize).first());
+      if (!p) return json({ ok: false, error: '找不到這個獎品' }, 400);
+      stmt = db.prepare('UPDATE rewards SET prize_name = ? WHERE campaign_id = ? AND sent_at IS NULL AND id IN (SELECT value FROM json_each(?))').bind(prize, cid, list);
+    } else if (body.action === 'sent') {
+      stmt = db.prepare('UPDATE rewards SET sent_at = ? WHERE campaign_id = ? AND sent_at IS NULL AND id IN (SELECT value FROM json_each(?))').bind(now, cid, list);
+    } else if (body.action === 'unsent') {
+      // 只有手動標記（沒有序號）的可以恢復；已發給序號的不能動
+      stmt = db.prepare('UPDATE rewards SET sent_at = NULL WHERE campaign_id = ? AND sent_at IS NOT NULL AND serial IS NULL AND id IN (SELECT value FROM json_each(?))').bind(cid, list);
+    } else return json({ ok: false, error: '未知的操作' }, 400);
+    const r = await stmt.run();
+    return json({ ok: true, changed: r.meta.changes });
   }
   if (path === '/admin/api/rewards/delete' && method === 'POST') {
     await needCampaign();

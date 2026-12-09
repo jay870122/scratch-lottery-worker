@@ -56,7 +56,7 @@
   .pz .nm{min-width:150px}.pz .w{width:100px}.pz .c{width:44px;padding:2px;height:34px}
   .pz .lk{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);margin-top:3px;cursor:pointer;white-space:nowrap}.pz .lk input{width:auto}
   .pz input:disabled{background:#f1f5f9;color:#64748b}
-  #serRows tr.sel td{background:#f0fdf4}
+  #serRows tr.sel td,#rwRows tr.sel td{background:#f0fdf4}
   .selbar{margin-top:8px;padding:8px 12px;background:#ecfdf5;border:1px solid #bbf7d0;border-radius:10px}
   .ne{border:0;background:none;padding:2px 4px;cursor:pointer;opacity:.5}.ne:hover{opacity:1}
   .clip{max-width:380px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -157,8 +157,10 @@
     </div>
     <div class="card">
       <h2>內容池 <span class="muted" id="rwTotal"></span></h2>
-      <div class="row"><select id="rwFPrize" style="width:auto"></select><select id="rwFStatus" style="width:auto"><option value="">全部</option><option value="unsent">未發送</option><option value="sent">已發送</option></select><span class="grow"></span><button class="danger" id="rwDel">刪除列表中「未發送」的內容</button></div>
-      <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>獎品</th><th>內容</th><th>狀態</th><th class="hide-m">序號</th></tr></thead><tbody id="rwRows"></tbody></table></div>
+      <div class="row"><select id="rwFPrize" style="width:auto"></select><select id="rwFStatus" style="width:auto"><option value="">全部</option><option value="unsent">未發送</option><option value="sent">已發送</option></select><input id="rwQ" class="grow" placeholder="搜尋內容或序號"></div>
+      <div class="row" style="margin-top:8px"><select id="rwMoveTo" style="width:auto"></select><button id="rwMove">移到這個獎品</button><button id="rwSent">標記已發送</button><button id="rwUnsent">恢復未發送</button><button id="rwExport">下載 CSV</button><span class="grow"></span><button class="danger" id="rwDel">刪除列表中「未發送」的內容</button></div>
+      <div class="row selbar" id="rwSelBar" hidden><b id="rwSelN"></b><button id="rwSelClear">清除勾選</button><span class="muted">上面的按鈕只處理勾選的內容（按住 Shift 可以一次勾一段）；沒勾選時處理整個列表</span></div>
+      <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th style="width:34px"><input type="checkbox" id="rwAll" title="全選目前列表" style="width:auto"></th><th>獎品</th><th>內容</th><th>狀態</th><th class="hide-m">序號</th></tr></thead><tbody id="rwRows"></tbody></table></div>
       <div class="row" style="margin-top:8px"><button id="rwMore" hidden>載入更多</button></div>
     </div>
   </section>
@@ -561,12 +563,61 @@ async function loadRewards(reset) {
     $('#rwPrize').innerHTML = prizeOptions(false); $('#rwFPrize').innerHTML = prizeOptions(true);
     if (a) $('#rwPrize').value = a; $('#rwFPrize').value = b;
   }
-  const r = await api('/admin/api/rewards?' + new URLSearchParams({ prize: $('#rwFPrize').value, status: $('#rwFStatus').value, offset: rwOff }));
-  const html = r.rewards.map((x) => `<tr data-id="${x.id}" data-sent="${x.sent_at ? 1 : ''}"><td>${esc(x.prize_name)}</td><td><div class="clip" title="${esc(x.content)}">${esc(x.content)}</div></td><td>${x.sent_at ? '<span class="tag t-used">已發送</span>' : '<span class="tag t-ok">未發送</span>'}</td><td class="hide-m code">${esc(x.serial || '')}</td></tr>`).join('');
-  if (reset) $('#rwRows').innerHTML = html || '<tr><td class="muted" colspan="4">沒有內容</td></tr>'; else $('#rwRows').insertAdjacentHTML('beforeend', html);
+  if (reset) { RW.clear(); RSEL.clear(); $('#rwMoveTo').innerHTML = '<option value="">（選擇獎品）</option>' + prizeOptions(false); }
+  const r = await api('/admin/api/rewards?' + new URLSearchParams({ prize: $('#rwFPrize').value, status: $('#rwFStatus').value, q: $('#rwQ').value.trim(), offset: rwOff }));
+  r.rewards.forEach((x) => RW.set(String(x.id), x));
+  const html = r.rewards.map((x) => `<tr data-id="${x.id}" data-sent="${x.sent_at ? 1 : ''}" class="${RSEL.has(String(x.id)) ? 'sel' : ''}"><td><input type="checkbox" class="rk" ${RSEL.has(String(x.id)) ? 'checked' : ''} style="width:auto"></td><td>${esc(x.prize_name)}</td><td><div class="clip" title="${esc(x.content)}">${esc(x.content)}</div></td><td>${x.sent_at ? `<span class="tag t-used" title="${x.sent_at > 1 ? fmt(x.sent_at) : ''}">${x.serial ? '已發送' : '已發送（手動）'}</span>` : '<span class="tag t-ok">未發送</span>'}</td><td class="hide-m code">${esc(x.serial || '')}</td></tr>`).join('');
+  if (reset) $('#rwRows').innerHTML = html || '<tr><td class="muted" colspan="5">沒有內容</td></tr>'; else $('#rwRows').insertAdjacentHTML('beforeend', html);
   rwOff += r.rewards.length; $('#rwTotal').textContent = '共 ' + r.total + ' 筆'; $('#rwMore').hidden = rwOff >= r.total;
+  rselUI();
 }
 $('#rwFPrize').onchange = $('#rwFStatus').onchange = () => loadRewards(true);
+let rwT; $('#rwQ').oninput = () => { clearTimeout(rwT); rwT = setTimeout(() => loadRewards(true), 300); };
+// ----- 內容池勾選與批量操作 -----
+const RW = new Map(), RSEL = new Set(); let lastRk = -1;
+const rwRowsEl = () => [...document.querySelectorAll('#rwRows tr[data-id]')];
+function rselUI() {
+  const n = RSEL.size;
+  $('#rwSelBar').hidden = !n; $('#rwSelN').textContent = '已勾選 ' + n + ' 筆';
+  $('#rwDel').textContent = n ? '刪除勾選中「未發送」的' : '刪除列表中「未發送」的內容';
+  const boxes = [...document.querySelectorAll('#rwRows .rk')];
+  $('#rwAll').checked = boxes.length > 0 && boxes.every((b) => b.checked);
+  $('#rwAll').indeterminate = !$('#rwAll').checked && boxes.some((b) => b.checked);
+}
+function setRSel(tr, on) { const id = tr.dataset.id; if (on) RSEL.add(id); else RSEL.delete(id); tr.classList.toggle('sel', on); tr.querySelector('.rk').checked = on; }
+$('#rwRows').addEventListener('click', (e) => {
+  const cb = e.target.closest('.rk'); if (!cb) return;
+  const rows = rwRowsEl(), i = rows.indexOf(cb.closest('tr'));
+  if (e.shiftKey && lastRk >= 0) { const [a, b] = [Math.min(lastRk, i), Math.max(lastRk, i)]; for (let k = a; k <= b; k++) setRSel(rows[k], cb.checked); }
+  else setRSel(rows[i], cb.checked);
+  lastRk = i; rselUI();
+});
+$('#rwAll').onchange = () => { rwRowsEl().forEach((tr) => setRSel(tr, $('#rwAll').checked)); rselUI(); };
+$('#rwSelClear').onclick = () => { rwRowsEl().forEach((tr) => setRSel(tr, false)); RSEL.clear(); rselUI(); };
+// 有勾選 → 勾選的；沒勾選 → 目前列表
+const rwTargets = (filter = () => true) => (RSEL.size ? [...RSEL] : rwRowsEl().map((tr) => tr.dataset.id)).map((id) => RW.get(id)).filter((x) => x && filter(x));
+async function rwBulk(action, list, extra = {}, okText) {
+  try { const r = await post('/admin/api/rewards/bulk', { action, ids: list.map((x) => x.id), ...extra }); toast(okText.replace('N', r.changed)); await overview(); await loadRewards(true); } catch (err) { toast(err.message); }
+}
+$('#rwMove').onclick = () => {
+  const to = $('#rwMoveTo').value; if (!to) return toast('請先在左邊選擇要移到哪個獎品');
+  const list = rwTargets((x) => !x.sent_at && x.prize_name !== to); if (!list.length) return toast('沒有可移動的「未發送」內容');
+  if (confirm(`把 ${list.length} 筆未發送的內容移到「${to}」？`)) rwBulk('move', list, { prize: to }, '已移動 N 筆');
+};
+$('#rwSent').onclick = () => {
+  const list = rwTargets((x) => !x.sent_at); if (!list.length) return toast('沒有「未發送」的內容');
+  if (confirm(`把 ${list.length} 筆標記為已發送？（例如已經在別處發掉了，抽獎就不會再發出它們）`)) rwBulk('sent', list, {}, '已標記 N 筆');
+};
+$('#rwUnsent').onclick = () => {
+  const all = rwTargets((x) => x.sent_at), list = all.filter((x) => !x.serial);
+  if (!all.length) return toast('沒有「已發送」的內容');
+  if (!list.length) return toast('這些內容已經發給抽中的序號，不能恢復（只有手動標記的可以）');
+  if (confirm(`把 ${list.length} 筆手動標記的恢復成未發送？${all.length > list.length ? `\n（另有 ${all.length - list.length} 筆已發給序號，不會變動）` : ''}`)) rwBulk('unsent', list, {}, '已恢復 N 筆');
+};
+$('#rwExport').onclick = () => {
+  const list = rwTargets(); if (!list.length) return toast('列表是空的');
+  saveBlob(new Blob([csvText([['獎品', '內容', '狀態', '序號', '發送時間'], ...list.map((x) => [x.prize_name, x.content, x.sent_at ? '已發送' : '未發送', x.serial || '', x.sent_at > 1 ? fmt(x.sent_at) : ''])])], { type: 'text/csv' }), `領獎內容-${list.length}筆.csv`);
+};
 $('#rwMore').onclick = () => loadRewards(false);
 // 與伺服器相同的切法，加入前先顯示會變成幾筆
 function rwSplit(text) {
@@ -592,9 +643,9 @@ $('#rwAdd').onclick = async () => {
   try { const r = await post('/admin/api/rewards/import', { prize: $('#rwPrize').value, text: $('#rwText').value }); toast('已加入 ' + r.added + ' 筆'); $('#rwText').value = ''; $('#rwCount').textContent = ''; await overview(); loadRewards(true); } catch (err) { toast(err.message); }
 };
 $('#rwDel').onclick = async () => {
-  const ids = [...document.querySelectorAll('#rwRows tr[data-id]')].filter((tr) => !tr.dataset.sent).map((tr) => Number(tr.dataset.id));
-  if (!ids.length) return toast('列表中沒有未發送的內容');
-  if (!confirm('刪除目前列表中 ' + ids.length + ' 筆「未發送」的內容？')) return;
+  const ids = rwTargets((x) => !x.sent_at).map((x) => x.id);
+  if (!ids.length) return toast(RSEL.size ? '勾選的內容裡沒有未發送的' : '列表中沒有未發送的內容');
+  if (!confirm(`刪除${RSEL.size ? '勾選中' : '目前列表中'} ${ids.length} 筆「未發送」的內容？`)) return;
   try { const r = await post('/admin/api/rewards/delete', { ids }); toast('已刪除 ' + r.deleted + ' 筆'); await overview(); loadRewards(true); } catch (err) { toast(err.message); }
 };
 
