@@ -8,7 +8,7 @@ import CARD_JS from './card.js.txt'; // 卡片圖繪圖程式（後台、集點�
 import QRCARD_HTML from './qrcard.html';
 import JSQR from './vendor/jsqr.min.js.txt'; // jsQR 1.4.0（Apache-2.0，見 vendor/jsqr.LICENSE.txt）
 
-const VERSION = '1.15.0';
+const VERSION = '1.16.0';
 const cleanNote = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
 // 獎品有沒有庫存：勾了「連動領獎內容」就看領獎內容池，否則看剩餘數量
 const IN_STOCK = '(CASE WHEN p.link_pool = 1 THEN EXISTS (SELECT 1 FROM rewards r WHERE r.campaign_id = p.campaign_id AND r.prize_name = p.name AND r.sent_at IS NULL) ELSE p.remaining > 0 END)';
@@ -202,6 +202,27 @@ function parseTable(text) {
   if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
   return rows.map((r) => r.map((c) => c.trim())).filter((r) => r.some((c) => c));
 }
+
+/** 空一行分隔的多行內容：每段一筆；"..." 包起來的段落（試算表複製）照樣支援 */
+function parseBlocks(text) {
+  text = String(text || '').replace(/\r\n?/g, '\n');
+  const out = [];
+  let cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+      else cell += ch;
+    } else if (ch === '"' && cell.trim() === '') { cell = ''; q = true; }
+    else if (ch === '\n' && /^[ \t]*(\n|$)/.test(text.slice(i + 1))) {
+      out.push(cell); cell = '';
+      while (i + 1 < text.length && /[ \t\n]/.test(text[i + 1])) i++;
+    } else cell += ch;
+  }
+  out.push(cell);
+  return out.map((c) => c.trim()).filter(Boolean);
+}
+const hasBlankLine = (text) => /\n[ \t]*\n\s*\S/.test(String(text || '').replace(/\r\n?/g, '\n').trim());
 
 /** 「2026/8/21 下午 5:51:26」「2026/8/21 17:51」→ 毫秒（台灣時間） */
 function parseSheetTime(s) {
@@ -568,7 +589,9 @@ Read-Host '按 Enter 關閉'
     await needCampaign();
     const stmts = [], now = Date.now();
     const prize = String(body.prize || '').trim();
-    for (const r of parseTable(body.text)) {
+    if (prize && hasBlankLine(body.text)) {
+      for (const content of parseBlocks(body.text)) stmts.push(db.prepare('INSERT INTO rewards (prize_name, content, campaign_id) VALUES (?, ?, ?)').bind(prize, content, cid));
+    } else for (const r of parseTable(body.text)) {
       if (prize) {
         const content = r.join('\t').trim();
         if (content) stmts.push(db.prepare('INSERT INTO rewards (prize_name, content, campaign_id) VALUES (?, ?, ?)').bind(prize, content, cid));
