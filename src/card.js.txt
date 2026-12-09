@@ -14,30 +14,43 @@ function cardLayout(cfg) {
   });
   return { D, head: parse(cfg.header, H, 900), foot: parse(cfg.footer, F, 800), qr: { XS: .36, S: .48, M: .62, L: .78 }[cfg.qr || 'M'] * D, code: cfg.showCode ? .045 * D : 0 };
 }
+// LINE 集點卡的標準版面：「跟集點卡同寬」時，字和 QR 用跟它一樣的比例
+const LINE_CARD_TPL = {
+  header: '曼鯊鯊餐坊\n◦LINE集點卡\n^1點\n~立即掃描!\n~獲得線上點數!\n~(一次性QR碼)',
+  footer: '集滿10點送9折卷\n集滿40點\n免費請您吃主餐!\n掃描有效期限:\n2027/01/01\n點數有效期限:\n掃描後六個月',
+  qr: 'S', headerSize: 'L', footerSize: 'M',
+};
+const lh = (l) => l.size * 1.0;
+function measureCard(ctx, L) {
+  let maxW = L.qr, natH = 0;
+  for (const l of [...L.head, ...L.foot]) { ctx.font = `${l.weight} ${l.size}px ${CARD_FONT}`; maxW = Math.max(maxW, ctx.measureText(l.text).width); natH += lh(l); }
+  natH += L.D * .027 + L.qr + L.D * .014 + (L.code ? L.code * 1.3 : 0) + (L.foot.length ? L.D * .02 : 0);
+  return { maxW, natH };
+}
 function drawCard(canvas, cfg, code, url, px) {
   const Q = QR_LIB(0, 'M'); Q.addData(url); Q.make();
   const L = cardLayout(cfg), W = px;
   const ctx = canvas.getContext('2d');
-  const font = (l) => `${l.weight} ${l.size}px ${CARD_FONT}`;
   // 量原始大小（設計單位）
-  let maxW = L.qr, natH = 0;
-  const lh = (l) => l.size * 1.0;
-  for (const l of [...L.head, ...L.foot]) { ctx.font = font(l); maxW = Math.max(maxW, ctx.measureText(l.text).width); natH += lh(l); }
+  const { maxW, natH } = measureCard(ctx, L);
   const gapA = L.D * .027, gapB = L.D * .014; // QR 上下間距
-  natH += gapA + L.qr + gapB + (L.code ? L.code * 1.3 : 0) + (L.foot.length ? L.D * .02 : 0);
   let s, Hh;
-  if (cfg.height) { // 指定卡片高度：內容縮放塞滿 寬×高
+  if (cfg.sameWidth && !cfg.height) { // 跟 LINE 集點卡同寬：字跟 QR 一樣大，內容比較多時圖片往下變長
+    const R = measureCard(ctx, cardLayout(LINE_CARD_TPL));
+    s = Math.min(W * .95 / R.natH, W * .92 / R.maxW, W * .92 / maxW);
+    Hh = Math.max(W, Math.ceil(natH * s / .95));
+  } else if (cfg.height) { // 指定卡片高度：內容縮放塞滿 寬×高
     Hh = Math.round(px * cfg.height / (cfg.width || 48));
     s = Math.min(W * .92 / maxW, Hh * .91 / natH);
   } else { // 跟原本的卡片圖一樣：正方形，內容高度佔 95%、置中（最寬一行不超過 92%）
     s = Math.min(W * .95 / natH, W * .92 / maxW);
     Hh = W;
   }
-  // 外框補白邊成正方形（內容置中）
-  const side = Math.max(W, Hh);
-  canvas.width = side; canvas.height = side;
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, side, side);
-  ctx.translate((side - W) / 2, (side - Hh) / 2);
+  // 外框補白邊成正方形（內容置中）；同寬模式寬度固定、高度照內容
+  const cw = cfg.sameWidth && !cfg.height ? W : Math.max(W, Hh), ch = cfg.sameWidth && !cfg.height ? Hh : cw;
+  canvas.width = cw; canvas.height = ch;
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cw, ch);
+  ctx.translate((cw - W) / 2, (ch - Hh) / 2);
   let y = (Hh - natH * s) / 2;
   ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const line = (l) => { ctx.font = `${l.weight} ${l.size * s}px ${CARD_FONT}`; ctx.fillText(l.text, W / 2, y + lh(l) * s / 2); y += lh(l) * s; };
