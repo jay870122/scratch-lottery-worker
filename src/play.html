@@ -242,7 +242,7 @@
     let scratchCount = 0;
     let hasCustomTitle = true;
     const pageParams = new URLSearchParams(location.search);
-    const CAMPAIGN_ID = pageParams.get('c') || '';
+    let CAMPAIGN_ID = pageParams.get('c') || '';
     const DEMO = pageParams.get('demo') === '1';
     let THEME = { scratch: '#fbbf24', scratchText: '📚 開學快樂 刮開驚喜', hintText: '👉 刮開圖層，開啟新學期！' };
     // 依活動套用標題、配色、刮漆文字
@@ -266,6 +266,8 @@
         if (wrapper.style.display === "block" && canvas.style.display !== "none" && !firstScratch) resetCanvas();
     }
     function applyTitle(data) {
+        // 記住這張序號所屬的活動，「再刮一張」時沿用同一個活動（不會跳回預設活動）
+        if (data && data.campaign && data.campaign.id && !DEMO) CAMPAIGN_ID = String(data.campaign.id);
         if (data && data.campaign) return applyCampaign(data.campaign);
         document.body.classList.remove('loading-theme');
         if (!hasCustomTitle && data && data.title) { mainTitle.innerText = data.title; document.title = data.title; }
@@ -517,6 +519,7 @@
         // 保留 title 參數，但移除 code 參數
         const url = new URL(window.location.href);
         url.searchParams.delete('code');
+        if (CAMPAIGN_ID) url.searchParams.set('c', CAMPAIGN_ID);
         window.history.replaceState({}, document.title, url.toString());
         
         showStartUI();
