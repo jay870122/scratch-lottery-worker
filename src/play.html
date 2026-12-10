@@ -155,6 +155,18 @@
     #cameraOverlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.95); display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 9999; }
     #videoPreview { width: 85%; max-width: 400px; border: 3px solid #FFF; border-radius: 15px; }
     #closeCamBtn { margin-top: 30px; padding: 12px 40px; border-radius: 30px; border: 1px solid white; background: transparent; color: white; font-weight: bold; cursor: pointer; }
+    /* 平板掃描模式（?kiosk=1）：前置鏡頭常開，給沒有手機的客人用 */
+    body.kiosk #personalHistory, body.kiosk #closeCamBtn, body.kiosk #inputSection { display: none !important; }
+    body.kiosk #cameraOverlay { background: rgba(15,23,42,.96); }
+    body.kiosk #videoPreview { transform: scaleX(-1); width: 70vmin; max-width: 560px; border-width: 6px; border-color: var(--scratch-color, #fbbf24); }
+    #kioskTip { color: #fff; font-size: clamp(22px, 4vmin, 40px); font-weight: 900; margin: 0 16px 22px; text-align: center; line-height: 1.4; }
+    #kioskTip small { display: block; font-size: .55em; font-weight: 600; color: #cbd5e1; margin-top: 6px; }
+    #kioskQr { display: none; margin: 14px auto 4px; background: #fff; padding: 10px; border-radius: 12px; width: 220px; }
+    #kioskQr svg { display: block; width: 200px; height: 200px; }
+    #kioskNote { display: none; color: #475569; font-size: 15px; margin: 6px 0 10px; }
+    #kioskCount { display: none; color: #94a3b8; font-size: 13px; margin-top: 8px; }
+    body.kiosk #nextBtn { font-size: 20px; padding: 14px 34px; }
+    body.kiosk #mainTitle { font-size: clamp(22px, 4vmin, 36px); }
   </style>
 </head>
 <body class="loading-theme">
@@ -184,9 +196,12 @@
   <div id="actionArea">
     <div id="rewardText"></div>
     <a id="rewardLink" href="#" target="_blank"></a>
+    <div id="kioskQr"></div>
+    <div id="kioskNote">📱 有手機可以掃上面的 QR 碼領取；沒有手機請把畫面給店員看</div>
     <br>
     <button id="revealBtn">直接打開結果 ⚡</button>
     <button id="nextBtn" onclick="resetForNext()">🔄 再刮一張</button>
+    <div id="kioskCount"></div>
   </div>
 
   <div id="personalHistory">
@@ -198,7 +213,7 @@
   </div>
 
   <div id="cameraOverlay">
-    <h3 style="color:white; margin-bottom:20px;">請對準 QR Code</h3>
+    <h3 id="camTitle" style="color:white; margin-bottom:20px;">請對準 QR Code</h3>
     <video id="videoPreview" playsinline></video>
     <canvas id="canvasForScan" style="display:none;"></canvas>
     <button id="closeCamBtn" onclick="stopCamera()">取消</button>
@@ -218,6 +233,7 @@
     const ctx = canvas.getContext("2d");
     const prizeDiv = document.getElementById("prize");
     const rewardLink = document.getElementById("rewardLink");
+    const kioskQr = document.getElementById("kioskQr"), kioskNote = document.getElementById("kioskNote"), kioskCount = document.getElementById("kioskCount"), camTitle = document.getElementById("camTitle");
     const rewardText = document.getElementById("rewardText");
     const revealBtn = document.getElementById("revealBtn");
     const nextBtn = document.getElementById("nextBtn");
@@ -244,6 +260,7 @@
     const pageParams = new URLSearchParams(location.search);
     let CAMPAIGN_ID = pageParams.get('c') || '';
     const DEMO = pageParams.get('demo') === '1';
+    const KIOSK = pageParams.get('kiosk') === '1' && !DEMO;
     let THEME = { scratch: '#fbbf24', scratchText: '📚 開學快樂 刮開驚喜', hintText: '👉 刮開圖層，開啟新學期！' };
     // 依活動套用標題、配色、刮漆文字
     function shade(hex, f) {
@@ -297,6 +314,7 @@
         renderHistory();
         const code = params.get('code');
         if (DEMO) return startDemo();
+        if (KIOSK) { kioskInit(); if (!code) return; }
         if (code) startLottery(code);
         else showStartUI();
     };
@@ -355,12 +373,15 @@
     function startCamera() {
         isScanning = true;
         cameraOverlay.style.display = "flex";
-        navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }).then(stream => {
+        navigator.mediaDevices.getUserMedia({ video: KIOSK ? { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } : { facingMode: "environment" } }).then(stream => {
             videoStream = stream;
             document.getElementById("videoPreview").srcObject = stream;
             document.getElementById("videoPreview").play();
             requestAnimationFrame(tick);
-        }).catch(() => { alert("請開啟相機權限"); stopCamera(); });
+        }).catch(() => {
+            if (KIOSK) { camTitle.innerText = "⚠️ 打不開鏡頭，請在瀏覽器允許使用相機後重新整理"; return; }
+            alert("請開啟相機權限"); stopCamera();
+        });
     }
 
     function stopCamera() {
@@ -378,7 +399,9 @@
             const scCtx = sc.getContext("2d");
             scCtx.drawImage(video, 0, 0, sc.width, sc.height);
             const qr = jsQR(scCtx.getImageData(0, 0, sc.width, sc.height).data, sc.width, sc.height);
+ if (qr && KIOSK && qr.data === kioskLast.data && Date.now() - kioskLast.at < 20000) { requestAnimationFrame(tick); return; }
             if (qr) {
+                if (KIOSK) kioskLast = { data: qr.data, at: Date.now() };
                 stopCamera(); 
                 try {
                     const url = new URL(qr.data);
@@ -389,6 +412,46 @@
             }
         }
         requestAnimationFrame(tick);
+    }
+
+    // ================= 平板掃描模式 =================
+    let kioskLast = { data: '', at: 0 }, kioskTimer = null, wakeLock = null;
+    function kioskInit() {
+        document.body.classList.add('kiosk');
+        nextBtn.innerText = "✅ 完成，下一位";
+        camTitle.innerHTML = '<div id="kioskTip">把刮刮卡的 QR 碼對準這個鏡頭<small>QR 碼朝向螢幕，距離約 15～30 公分</small></div>';
+        const keepAwake = () => { try { navigator.wakeLock?.request('screen').then((l) => { wakeLock = l; }).catch(() => {}); } catch (e) {} };
+        keepAwake(); document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+        kioskScan();
+    }
+    function kioskScan() {
+        clearInterval(kioskTimer); kioskCount.style.display = "none";
+        kioskQr.style.display = "none"; kioskNote.style.display = "none";
+        wrapper.style.display = "none"; rewardLink.style.display = "none"; rewardText.style.display = "none";
+        nextBtn.style.display = "none"; revealBtn.style.display = "none"; errorArea.innerText = "";
+        if (!isScanning) startCamera();
+    }
+    // 倒數後自動回到掃描（客人走掉也不會把結果一直留在畫面上）
+    function kioskAuto(sec, text) {
+        clearInterval(kioskTimer);
+        kioskCount.style.display = "block";
+        const show = () => { kioskCount.innerText = `${sec} ${text}`; };
+        show();
+        kioskTimer = setInterval(() => { sec--; if (sec <= 0) { clearInterval(kioskTimer); resetForNext(); } else show(); }, 1000);
+    }
+    let kioskQrLib = null;
+    async function kioskReward(content) {
+        kioskQr.style.display = "none"; kioskNote.style.display = "none";
+        const m = String(content || '').match(/https?:\/\/[^\s<>"']+/);
+        if (!m) { if (content) { kioskNote.innerText = "請把畫面給店員看"; kioskNote.style.display = "block"; } return; }
+        try {
+            kioskQrLib = kioskQrLib || (await import('/admin/qrcode.mjs')).default;
+            const q = kioskQrLib(0, 'M'); q.addData(m[0]); q.make();
+            kioskQr.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+            kioskQr.style.display = "block";
+        } catch (e) {}
+        kioskNote.innerText = "📱 有手機可以掃上面的 QR 碼領取；沒有手機請把畫面給店員看";
+        kioskNote.style.display = "block";
     }
 
     function showStartUI() {
@@ -422,14 +485,15 @@
                     errorArea.innerText = `❌ ${data.message}`; 
                     inputSection.style.display = "block"; 
                     showEnded(data.campaign);
+                    if (KIOSK) kioskAuto(6, '秒後回到掃描');
                     return; 
                 }
                 currentPrizeName = data.prizeName;
                 prizeUrlData = data.prizeUrl || "";
-                if (data.result === "played") saveToHistory(data.prizeName, data.prizeUrl);
+                if (data.result === "played" && !KIOSK) saveToHistory(data.prizeName, data.prizeUrl);
                 setupScratchCard(data);
             })
-            .catch(() => { stopLoading(); errorArea.innerText = "連線失敗"; inputSection.style.display = "block"; });
+            .catch(() => { stopLoading(); errorArea.innerText = "連線失敗"; inputSection.style.display = "block"; if (KIOSK) kioskAuto(6, '秒後回到掃描'); });
     }
 
     // 判斷 prizeUrl 是「單純網址」還是「含說明文字的完整禮券內容」，
@@ -444,6 +508,7 @@
     function renderReward(url) {
         rewardLink.style.display = "none";
         rewardText.style.display = "none";
+        if (KIOSK) kioskReward(url);
         if (!url) return;
         if (isBareUrl(url)) {
             rewardLink.href = url;
@@ -471,10 +536,12 @@
              canvas.style.display = "none"; hint.style.display = "none"; revealBtn.style.display = "none"; 
              nextBtn.style.display = "inline-block";
              renderReward(prizeUrlData);
+             if (KIOSK) kioskAuto(60, '秒後自動回到掃描');
         } else {
              revealBtn.style.display = "inline-block";
              resetCanvas(); 
              initScratchEvents(); 
+             if (KIOSK) kioskAuto(120, '秒內沒刮會自動回到掃描（結果已記錄）');
         }
     }
 
@@ -497,7 +564,7 @@
     }
 
     function revealPrize() {
-        if (!DEMO) saveToHistory(currentPrizeName, prizeUrlData);
+        if (!DEMO && !KIOSK) saveToHistory(currentPrizeName, prizeUrlData);
         canvas.style.pointerEvents = "none"; 
         canvas.style.opacity = "0"; 
         hint.style.display = "none";
@@ -506,6 +573,7 @@
             revealBtn.style.display = "none";
             nextBtn.style.display = "inline-block";
             renderReward(prizeUrlData);
+            if (KIOSK) kioskAuto(60, '秒後自動回到掃描');
         }, 300);
     }
 
@@ -523,6 +591,7 @@
         window.history.replaceState({}, document.title, url.toString());
         
         showStartUI();
+        if (KIOSK) kioskScan();
     }
 
     // 伺服器通常 0.1～0.3 秒就回應，不用閃一下進度條；超過 0.4 秒才顯示

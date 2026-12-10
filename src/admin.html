@@ -89,7 +89,7 @@
     <button data-t="campaigns">🎨 活動設定</button><button data-t="home" class="on">總覽</button><button data-t="prizes">獎品</button><button data-t="serials">序號</button>
     <button data-t="rewards">領獎內容</button><button data-t="draws">抽獎紀錄</button><button data-t="import">從試算表匯入</button>
   </nav>
-  <span class="muted" style="margin-left:auto"><a href="/admin/qrcard" target="_blank">🧾 集點卡產生器</a>・<a id="lnkBoard" href="/board" target="_blank">📊 看板</a>・<a id="lnkPlay" href="/" target="_blank">刮刮樂頁</a>・<span id="ver"></span></span>
+  <span class="muted" style="margin-left:auto"><a href="/admin/qrcard" target="_blank">🧾 集點卡產生器</a>・<a id="lnkBoard" href="/board" target="_blank">📊 看板</a>・<a id="lnkPlay" href="/" target="_blank">刮刮樂頁</a>・<a id="lnkKiosk" href="/kiosk" target="_blank" title="平板前置鏡頭掃描，給沒有手機的客人">📟 平板掃描</a>・<span id="ver"></span></span>
 </header>
 <main>
   <!-- 總覽 -->
@@ -293,7 +293,7 @@ async function loadCampList() {
   localStorage.setItem('scratch_cid', CID);
   $('#campSel').innerHTML = CAMPS.map((c) => `<option value="${c.id}">${c.active ? '' : '⏸ '}${esc(c.name)}</option>`).join('');
   $('#campSel').value = CID;
-  $('#lnkPlay').href = '/?c=' + CID; $('#lnkBoard').href = '/board?c=' + CID;
+  $('#lnkPlay').href = '/?c=' + CID; $('#lnkKiosk').href = '/kiosk?c=' + CID; $('#lnkBoard').href = '/board?c=' + CID;
 }
 $('#campSel').onchange = async () => { SEL.clear(); CID = Number($('#campSel').value); localStorage.setItem('scratch_cid', CID); await loadCampList(); await overview(); go(tab); };
 async function start() { $('#app').hidden = false; await loadCampList(); await overview(); go(tab); }
