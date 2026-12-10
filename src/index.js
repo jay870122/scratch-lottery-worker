@@ -9,7 +9,7 @@ import CARD_JS from './card.js.txt'; // 卡片圖繪圖程式（後台、集點�
 import QRCARD_HTML from './qrcard.html';
 import JSQR from './vendor/jsqr.min.js.txt'; // jsQR 1.4.0（Apache-2.0，見 vendor/jsqr.LICENSE.txt）
 
-const VERSION = '1.20.0';
+const VERSION = '1.21.0';
 const cleanNote = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
 // 獎品有沒有庫存：勾了「連動領獎內容」就看領獎內容池，否則看剩餘數量
 const IN_STOCK = '(CASE WHEN p.link_pool = 1 THEN EXISTS (SELECT 1 FROM rewards r WHERE r.campaign_id = p.campaign_id AND r.prize_name = p.name AND r.sent_at IS NULL) ELSE p.remaining > 0 END)';
@@ -585,6 +585,18 @@ Read-Host '按 Enter 關閉'
     const { results } = await db.prepare(`SELECT id, prize_name, content, serial, sent_at FROM rewards ${w} ORDER BY id DESC LIMIT 300 OFFSET ?`).bind(...args, Number(q('offset')) || 0).all();
     const total = await db.prepare(`SELECT COUNT(*) AS n FROM rewards ${w}`).bind(...args).first();
     return json({ ok: true, rewards: results, total: total.n });
+  }
+  if (path === '/admin/api/rewards/groups' && method === 'GET') {
+    // 各獎品數量（依獎品摺疊用）：未發送／已發送／共幾筆，以及符合目前篩選的筆數
+    await needCampaign();
+    const where = ['r.campaign_id = ?'], args = [cid];
+    if (q('prize')) { where.push('r.prize_name = ?'); args.push(q('prize')); }
+    if (q('q')) { where.push("(r.content LIKE ? ESCAPE '\\' OR r.serial LIKE ? ESCAPE '\\')"); const k = '%' + q('q').replace(/[\\%_]/g, '\\$&') + '%'; args.push(k, k); }
+    const st = q('status') === 'sent' ? 'r.sent_at IS NOT NULL' : q('status') === 'unsent' ? 'r.sent_at IS NULL' : '1';
+    const { results } = await db.prepare(`SELECT r.prize_name, COUNT(*) AS total, SUM(r.sent_at IS NULL) AS unsent, SUM(r.sent_at IS NOT NULL) AS sent, SUM(${st}) AS shown,
+        MIN(COALESCE(p.sort, 1e9)) AS ord FROM rewards r LEFT JOIN prizes p ON p.campaign_id = r.campaign_id AND p.name = r.prize_name
+      WHERE ${where.join(' AND ')} GROUP BY r.prize_name ORDER BY ord, r.prize_name`).bind(...args).all();
+    return json({ ok: true, groups: results });
   }
   if (path === '/admin/api/rewards/import' && method === 'POST') {
     // 兩種貼法：①整張表（獎項 Tab 內容 Tab 已發送）②指定獎項＋每行一筆內容

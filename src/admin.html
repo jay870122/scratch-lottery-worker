@@ -59,6 +59,11 @@
   .pz .lk{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);margin-top:3px;cursor:pointer;white-space:nowrap}.pz .lk input{width:auto}
   .pz input:disabled{background:#f1f5f9;color:#64748b}
   #serRows tr.sel td,#rwRows tr.sel td{background:#f0fdf4}
+  #rwRows tr.grp td{background:#f8fafc;cursor:pointer;user-select:none;border-top:2px solid #e5e7eb}
+  #rwRows tr.grp:hover td{background:#f1f5f9}
+  #rwRows tr.grp .ar{display:inline-block;width:1.2em;color:#64748b}
+  #rwRows tr.grp .cn{color:#64748b;font-size:13px;margin-left:10px}
+  #rwRows tr.grp .cn b{color:#16a34a}
   .selbar{margin-top:8px;padding:8px 12px;background:#ecfdf5;border:1px solid #bbf7d0;border-radius:10px}
   .ne{border:0;background:none;padding:2px 4px;cursor:pointer;opacity:.5}.ne:hover{opacity:1}
   .clip{max-width:380px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -161,7 +166,7 @@
     </div>
     <div class="card">
       <h2>內容池 <span class="muted" id="rwTotal"></span></h2>
-      <div class="row"><select id="rwFPrize" style="width:auto"></select><select id="rwFStatus" style="width:auto"><option value="">全部</option><option value="unsent">未發送</option><option value="sent">已發送</option></select><input id="rwQ" class="grow" placeholder="搜尋內容或序號"></div>
+      <div class="row"><select id="rwFPrize" style="width:auto"></select><select id="rwFStatus" style="width:auto"><option value="">全部</option><option value="unsent">未發送</option><option value="sent">已發送</option></select><input id="rwQ" class="grow" placeholder="搜尋內容或序號"><label style="display:flex;align-items:center;gap:6px;margin:0;font-weight:400;white-space:nowrap"><input type="checkbox" id="rwFold" checked style="width:auto">依獎品摺疊</label></div>
       <div class="row" style="margin-top:8px"><select id="rwMoveTo" style="width:auto"></select><button id="rwMove">移到這個獎品</button><button id="rwSent">標記已發送</button><button id="rwUnsent">恢復未發送</button><button id="rwExport">下載 CSV</button><span class="grow"></span><button class="danger" id="rwDel">刪除列表中「未發送」的內容</button></div>
       <div class="row selbar" id="rwSelBar" hidden><b id="rwSelN"></b><button id="rwSelClear">清除勾選</button><span class="muted">上面的按鈕只處理勾選的內容（按住 Shift 可以一次勾一段）；沒勾選時處理整個列表</span></div>
       <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th style="width:34px"><input type="checkbox" id="rwAll" title="全選目前列表" style="width:auto"></th><th>獎品</th><th>內容</th><th>狀態</th><th class="hide-m">序號</th></tr></thead><tbody id="rwRows"></tbody></table></div>
@@ -590,13 +595,53 @@ async function loadRewards(reset) {
     if (a) $('#rwPrize').value = a; $('#rwFPrize').value = b;
   }
   if (reset) { RW.clear(); RSEL.clear(); $('#rwMoveTo').innerHTML = '<option value="">（選擇獎品）</option>' + prizeOptions(false); }
-  const r = await api('/admin/api/rewards?' + new URLSearchParams({ prize: $('#rwFPrize').value, status: $('#rwFStatus').value, q: $('#rwQ').value.trim(), offset: rwOff }));
+  if ($('#rwFold').checked) return loadGroups();
+  const r = await api('/admin/api/rewards?' + new URLSearchParams({ ...rwFilter(), offset: rwOff }));
   r.rewards.forEach((x) => RW.set(String(x.id), x));
-  const html = r.rewards.map((x) => `<tr data-id="${x.id}" data-sent="${x.sent_at ? 1 : ''}" class="${RSEL.has(String(x.id)) ? 'sel' : ''}"><td><input type="checkbox" class="rk" ${RSEL.has(String(x.id)) ? 'checked' : ''} style="width:auto"></td><td>${esc(x.prize_name)}</td><td><div class="clip" title="${esc(x.content)}">${esc(x.content)}</div></td><td>${x.sent_at ? `<span class="tag t-used" title="${x.sent_at > 1 ? fmt(x.sent_at) : ''}">${x.serial ? '已發送' : '已發送（手動）'}</span>` : '<span class="tag t-ok">未發送</span>'}</td><td class="hide-m code">${esc(x.serial || '')}</td></tr>`).join('');
+  const html = r.rewards.map(rwRow).join('');
   if (reset) $('#rwRows').innerHTML = html || '<tr><td class="muted" colspan="5">沒有內容</td></tr>'; else $('#rwRows').insertAdjacentHTML('beforeend', html);
   rwOff += r.rewards.length; $('#rwTotal').textContent = '共 ' + r.total + ' 筆'; $('#rwMore').hidden = rwOff >= r.total;
   rselUI();
 }
+const rwFilter = () => ({ prize: $('#rwFPrize').value, status: $('#rwFStatus').value, q: $('#rwQ').value.trim() });
+const rwRow = (x) => `<tr data-id="${x.id}" data-g="${esc(x.prize_name)}" data-sent="${x.sent_at ? 1 : ''}" class="${RSEL.has(String(x.id)) ? 'sel' : ''}"><td><input type="checkbox" class="rk" ${RSEL.has(String(x.id)) ? 'checked' : ''} style="width:auto"></td><td>${esc(x.prize_name)}</td><td><div class="clip" title="${esc(x.content)}">${esc(x.content)}</div></td><td>${x.sent_at ? `<span class="tag t-used" title="${x.sent_at > 1 ? fmt(x.sent_at) : ''}">${x.serial ? '已發送' : '已發送（手動）'}</span>` : '<span class="tag t-ok">未發送</span>'}</td><td class="hide-m code">${esc(x.serial || '')}</td></tr>`;
+// ----- 依獎品摺疊：每個獎品一列（未發送／已發送／共幾筆），點開才載入內容 -----
+const OPEN = new Set(), GOFF = {};
+const grpRows = (g) => [...document.querySelectorAll('#rwRows tr[data-g]')].filter((tr) => tr.dataset.g === g && !tr.classList.contains('grp'));
+const grpHead = (g) => [...document.querySelectorAll('#rwRows tr.grp')].find((tr) => tr.dataset.g === g);
+async function loadGroups() {
+  const r = await api('/admin/api/rewards/groups?' + new URLSearchParams(rwFilter()));
+  const f = rwFilter(); if (f.prize || f.q) r.groups.forEach((g) => { if (g.shown) OPEN.add(g.prize_name); }); // 指定獎品或搜尋時自動展開
+  const sum = (k) => r.groups.reduce((a, g) => a + (g[k] || 0), 0);
+  $('#rwTotal').textContent = `共 ${sum('total')} 筆・未發送 ${sum('unsent')}・已發送 ${sum('sent')}`;
+  $('#rwMore').hidden = true;
+  $('#rwRows').innerHTML = r.groups.map((g) => `<tr class="grp" data-g="${esc(g.prize_name)}" data-shown="${g.shown}"><td colspan="5"><span class="ar">${OPEN.has(g.prize_name) ? '▼' : '▶'}</span><b>${esc(g.prize_name)}</b><span class="cn">未發送 <b>${g.unsent}</b>・已發送 ${g.sent}・共 ${g.total}${g.shown !== g.total ? `・符合篩選 ${g.shown}` : ''}</span></td></tr>`).join('')
+    || '<tr><td class="muted" colspan="5">沒有內容</td></tr>';
+  for (const g of r.groups) if (OPEN.has(g.prize_name) && g.shown) await loadGroup(g.prize_name, true);
+  rselUI();
+}
+async function loadGroup(g, reset) {
+  const head = grpHead(g); if (!head) return;
+  if (reset) { grpRows(g).forEach((tr) => tr.remove()); GOFF[g] = 0; }
+  const r = await api('/admin/api/rewards?' + new URLSearchParams({ ...rwFilter(), prize: g, offset: GOFF[g] || 0 }));
+  r.rewards.forEach((x) => RW.set(String(x.id), x));
+  const rows = grpRows(g), more = rows.find((tr) => tr.classList.contains('gmore'));
+  if (more) more.remove();
+  const after = grpRows(g).pop() || head;
+  after.insertAdjacentHTML('afterend', r.rewards.map(rwRow).join('')
+    + ((GOFF[g] = (GOFF[g] || 0) + r.rewards.length) < r.total ? `<tr class="gmore" data-g="${esc(g)}"><td colspan="5"><button type="button" class="gmoreBtn">載入更多（還有 ${r.total - GOFF[g]} 筆）</button></td></tr>` : ''));
+}
+$('#rwRows').addEventListener('click', async (e) => {
+  const mb = e.target.closest('.gmoreBtn');
+  if (mb) { mb.disabled = true; await loadGroup(mb.closest('tr').dataset.g, false); rselUI(); return; }
+  const head = e.target.closest('tr.grp'); if (!head) return;
+  const g = head.dataset.g;
+  if (OPEN.has(g)) { OPEN.delete(g); grpRows(g).forEach((tr) => { RSEL.delete(tr.dataset.id); tr.remove(); }); head.querySelector('.ar').textContent = '▶'; }
+  else { OPEN.add(g); head.querySelector('.ar').textContent = '▼'; if (Number(head.dataset.shown)) await loadGroup(g, true); }
+  rselUI();
+});
+try { $('#rwFold').checked = localStorage.getItem('scratch_rw_fold') !== '0'; } catch {}
+$('#rwFold').onchange = () => { try { localStorage.setItem('scratch_rw_fold', $('#rwFold').checked ? '1' : '0'); } catch {} loadRewards(true); };
 $('#rwFPrize').onchange = $('#rwFStatus').onchange = () => loadRewards(true);
 let rwT; $('#rwQ').oninput = () => { clearTimeout(rwT); rwT = setTimeout(() => loadRewards(true), 300); };
 // ----- 內容池勾選與批量操作 -----
