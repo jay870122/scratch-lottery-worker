@@ -156,7 +156,11 @@
     #videoPreview { width: 85%; max-width: 400px; border: 3px solid #FFF; border-radius: 15px; }
     #closeCamBtn { margin-top: 30px; padding: 12px 40px; border-radius: 30px; border: 1px solid white; background: transparent; color: white; font-weight: bold; cursor: pointer; }
     /* 平板掃描模式（?kiosk=1）：前置鏡頭常開，給沒有手機的客人用 */
-    body.kiosk #personalHistory, body.kiosk #closeCamBtn, body.kiosk #inputSection { display: none !important; }
+    body.kiosk #personalHistory { display: none !important; }
+    body.kiosk #inputSection { max-width: none; width: fit-content; padding: 28px 36px; margin: 6vh auto 0; }
+    body.kiosk #scanBtn { font-size: clamp(26px, 5vmin, 42px); padding: 28px 64px; border-radius: 24px; white-space: nowrap; width: auto; }
+    body.kiosk #inputSection > div:first-child { display: none; }
+    body.kiosk #closeCamBtn { font-size: 20px; padding: 14px 48px; }
     body.kiosk #cameraOverlay { background: rgba(15,23,42,.96); }
     body.kiosk #videoPreview { transform: scaleX(-1); width: 70vmin; max-width: 560px; border-width: 6px; border-color: var(--scratch-color, #fbbf24); }
     #kioskTip { color: #fff; font-size: clamp(22px, 4vmin, 40px); font-weight: 900; margin: 0 16px 22px; text-align: center; line-height: 1.4; }
@@ -231,7 +235,7 @@
     const ctx = canvas.getContext("2d");
     const prizeDiv = document.getElementById("prize");
     const rewardLink = document.getElementById("rewardLink");
-    const kioskNote = document.getElementById("kioskNote"), kioskCount = document.getElementById("kioskCount"), camTitle = document.getElementById("camTitle");
+    const scanBtn = document.getElementById("scanBtn"), kioskNote = document.getElementById("kioskNote"), kioskCount = document.getElementById("kioskCount"), camTitle = document.getElementById("camTitle");
     const rewardText = document.getElementById("rewardText");
     const revealBtn = document.getElementById("revealBtn");
     const nextBtn = document.getElementById("nextBtn");
@@ -312,7 +316,7 @@
         renderHistory();
         const code = params.get('code');
         if (DEMO) return startDemo();
-        if (KIOSK) { kioskInit(); if (!code) return; }
+        if (KIOSK) { kioskInit(); if (!code) return showStartUI(); }
         if (code) startLottery(code);
         else showStartUI();
     };
@@ -368,8 +372,10 @@
 
     function clearHistory() { if(confirm("確定要清除您的紀錄嗎？")) { localStorage.removeItem('my_lottery_prizes'); renderHistory(); } }
 
+    let camIdle = null;
     function startCamera() {
         isScanning = true;
+        if (KIOSK) { clearTimeout(camIdle); camIdle = setTimeout(() => { if (isScanning) stopCamera(); }, 60000); } // 平板：1 分鐘沒掃到就關鏡頭
         cameraOverlay.style.display = "flex";
         navigator.mediaDevices.getUserMedia({ video: KIOSK ? { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } : { facingMode: "environment" } }).then(stream => {
             videoStream = stream;
@@ -383,7 +389,7 @@
     }
 
     function stopCamera() {
-        isScanning = false;
+        isScanning = false; clearTimeout(camIdle);
         if (videoStream) { videoStream.getTracks().forEach(t => t.stop()); videoStream = null; }
         cameraOverlay.style.display = "none";
     }
@@ -417,6 +423,7 @@
     function kioskInit() {
         document.body.classList.add('kiosk');
         nextBtn.innerText = "✅ 完成，下一位";
+        scanBtn.innerText = "📷 開始掃描刮刮卡";
         camTitle.innerHTML = '<div id="kioskTip">把刮刮卡的 QR 碼對準這個鏡頭<small>QR 碼朝向螢幕，距離約 15～30 公分</small></div>';
         const keepAwake = () => { try { navigator.wakeLock?.request('screen').then((l) => { wakeLock = l; }).catch(() => {}); } catch (e) {} };
         keepAwake(); document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
@@ -427,7 +434,8 @@
         kioskNote.style.display = "none";
         wrapper.style.display = "none"; rewardLink.style.display = "none"; rewardText.style.display = "none";
         nextBtn.style.display = "none"; revealBtn.style.display = "none"; errorArea.innerText = "";
-        if (!isScanning) startCamera();
+        if (isScanning) stopCamera();
+        inputSection.style.display = "block"; // 回到「開始掃描」按鈕，鏡頭不常開
     }
     // 倒數後自動回到掃描（客人走掉也不會把結果一直留在畫面上）
     function kioskAuto(sec, text) {
