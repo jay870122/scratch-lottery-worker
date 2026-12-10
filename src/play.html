@@ -161,9 +161,8 @@
     body.kiosk #videoPreview { transform: scaleX(-1); width: 70vmin; max-width: 560px; border-width: 6px; border-color: var(--scratch-color, #fbbf24); }
     #kioskTip { color: #fff; font-size: clamp(22px, 4vmin, 40px); font-weight: 900; margin: 0 16px 22px; text-align: center; line-height: 1.4; }
     #kioskTip small { display: block; font-size: .55em; font-weight: 600; color: #cbd5e1; margin-top: 6px; }
-    #kioskQr { display: none; margin: 14px auto 4px; background: #fff; padding: 10px; border-radius: 12px; width: 220px; }
-    #kioskQr svg { display: block; width: 200px; height: 200px; }
-    #kioskNote { display: none; color: #475569; font-size: 15px; margin: 6px 0 10px; }
+    #kioskNote { display: none; color: var(--main-dark); font-size: clamp(22px, 4vmin, 34px); font-weight: 800; margin: 8px 0 14px; }
+    #kioskNote b { color: var(--accent-color); }
     #kioskCount { display: none; color: #94a3b8; font-size: 13px; margin-top: 8px; }
     body.kiosk #nextBtn { font-size: 20px; padding: 14px 34px; }
     body.kiosk #mainTitle { font-size: clamp(22px, 4vmin, 36px); }
@@ -196,8 +195,7 @@
   <div id="actionArea">
     <div id="rewardText"></div>
     <a id="rewardLink" href="#" target="_blank"></a>
-    <div id="kioskQr"></div>
-    <div id="kioskNote">📱 有手機可以掃上面的 QR 碼領取；沒有手機請把畫面給店員看</div>
+    <div id="kioskNote"></div>
     <br>
     <button id="revealBtn">直接打開結果 ⚡</button>
     <button id="nextBtn" onclick="resetForNext()">🔄 再刮一張</button>
@@ -233,7 +231,7 @@
     const ctx = canvas.getContext("2d");
     const prizeDiv = document.getElementById("prize");
     const rewardLink = document.getElementById("rewardLink");
-    const kioskQr = document.getElementById("kioskQr"), kioskNote = document.getElementById("kioskNote"), kioskCount = document.getElementById("kioskCount"), camTitle = document.getElementById("camTitle");
+    const kioskNote = document.getElementById("kioskNote"), kioskCount = document.getElementById("kioskCount"), camTitle = document.getElementById("camTitle");
     const rewardText = document.getElementById("rewardText");
     const revealBtn = document.getElementById("revealBtn");
     const nextBtn = document.getElementById("nextBtn");
@@ -426,7 +424,7 @@
     }
     function kioskScan() {
         clearInterval(kioskTimer); kioskCount.style.display = "none";
-        kioskQr.style.display = "none"; kioskNote.style.display = "none";
+        kioskNote.style.display = "none";
         wrapper.style.display = "none"; rewardLink.style.display = "none"; rewardText.style.display = "none";
         nextBtn.style.display = "none"; revealBtn.style.display = "none"; errorArea.innerText = "";
         if (!isScanning) startCamera();
@@ -439,18 +437,9 @@
         show();
         kioskTimer = setInterval(() => { sec--; if (sec <= 0) { clearInterval(kioskTimer); resetForNext(); } else show(); }, 1000);
     }
-    let kioskQrLib = null;
-    async function kioskReward(content) {
-        kioskQr.style.display = "none"; kioskNote.style.display = "none";
-        const m = String(content || '').match(/https?:\/\/[^\s<>"']+/);
-        if (!m) { if (content) { kioskNote.innerText = "請把畫面給店員看"; kioskNote.style.display = "block"; } return; }
-        try {
-            kioskQrLib = kioskQrLib || (await import('/admin/qrcode.mjs')).default;
-            const q = kioskQrLib(0, 'M'); q.addData(m[0]); q.make();
-            kioskQr.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
-            kioskQr.style.display = "block";
-        } catch (e) {}
-        kioskNote.innerText = "📱 有手機可以掃上面的 QR 碼領取；沒有手機請把畫面給店員看";
+    // 平板只顯示拿到什麼（不顯示領取按鈕、領獎網址）
+    function kioskReward() {
+        kioskNote.innerHTML = `🎉 恭喜獲得 <b>${escHtml(currentPrizeName)}</b>`;
         kioskNote.style.display = "block";
     }
 
@@ -508,7 +497,7 @@
     function renderReward(url) {
         rewardLink.style.display = "none";
         rewardText.style.display = "none";
-        if (KIOSK) kioskReward(url);
+        if (KIOSK) return kioskReward();
         if (!url) return;
         if (isBareUrl(url)) {
             rewardLink.href = url;
