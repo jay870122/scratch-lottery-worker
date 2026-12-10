@@ -525,14 +525,23 @@
         showStartUI();
     }
 
+    // 伺服器通常 0.1～0.3 秒就回應，不用閃一下進度條；超過 0.4 秒才顯示
+    let loadingDelay = null;
     function startLoading() {
-        loadingContainer.style.display = "block"; progressBar.style.width = "0%";
-        let width = 0; progressInterval = setInterval(() => {
-            if (width < 85) width += Math.random() * 2; else width += Math.random() * 0.1;
-            progressBar.style.width = width + "%";
-        }, 200);
+        clearTimeout(loadingDelay);
+        loadingDelay = setTimeout(() => {
+            loadingDelay = null;
+            loadingContainer.style.display = "block"; progressBar.style.width = "0%";
+            let width = 0; progressInterval = setInterval(() => {
+                if (width < 85) width += Math.random() * 6; else width += Math.random() * 0.3;
+                progressBar.style.width = width + "%";
+            }, 100);
+        }, 400);
     }
-    function stopLoading() { clearInterval(progressInterval); progressBar.style.width = "100%"; setTimeout(() => loadingContainer.style.display = "none", 500); }
+    function stopLoading() {
+        if (loadingDelay) { clearTimeout(loadingDelay); loadingDelay = null; return; } // 很快就好：進度條根本不出現
+        clearInterval(progressInterval); progressBar.style.width = "100%"; setTimeout(() => loadingContainer.style.display = "none", 300);
+    }
     
     function resetCanvas() {
         firstScratch = false; scratchCount = 0;
