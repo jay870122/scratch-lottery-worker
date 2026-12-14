@@ -160,11 +160,11 @@
     body.kiosk #inputSection { max-width: none; width: fit-content; padding: 28px 36px; margin: 6vh auto 0; }
     body.kiosk #scanBtn { font-size: clamp(26px, 5vmin, 42px); padding: 28px 64px; border-radius: 24px; white-space: nowrap; width: auto; }
     body.kiosk #inputSection > div:first-child { display: none; }
-    body.kiosk #closeCamBtn { font-size: 20px; padding: 14px 48px; }
-    body.kiosk #cameraOverlay { background: rgba(15,23,42,.96); }
+    body.kiosk #closeCamBtn { font-size: 20px; padding: 14px 48px; color: #475569; border-color: #cbd5e1; }
+    body.kiosk #cameraOverlay { background: #fff; } /* 白底：螢幕當補光燈，照亮刮刮卡 */
     body.kiosk #videoPreview { transform: scaleX(-1); width: 70vmin; max-width: 560px; border-width: 6px; border-color: var(--scratch-color, #fbbf24); }
-    #kioskTip { color: #fff; font-size: clamp(22px, 4vmin, 40px); font-weight: 900; margin: 0 16px 22px; text-align: center; line-height: 1.4; }
-    #kioskTip small { display: block; font-size: .55em; font-weight: 600; color: #cbd5e1; margin-top: 6px; }
+    #kioskTip { color: #0f172a; font-size: clamp(22px, 4vmin, 40px); font-weight: 900; margin: 0 16px 22px; text-align: center; line-height: 1.4; }
+    #kioskTip small { display: block; font-size: .55em; font-weight: 600; color: #64748b; margin-top: 6px; }
     #kioskFs { display: none; position: fixed; top: 10px; right: 12px; z-index: 10000; border: 1px solid rgba(0,0,0,.12); background: rgba(255,255,255,.85); color: #475569; border-radius: 10px; padding: 6px 12px; font-weight: 700; font-size: 14px; cursor: pointer; }
     body.kiosk #kioskFs { display: block; }
     body.kiosk.isfs #kioskFs { opacity: .3; }
@@ -381,11 +381,13 @@
         isScanning = true;
         if (KIOSK) { clearTimeout(camIdle); camIdle = setTimeout(() => { if (isScanning) stopCamera(); }, 60000); } // 平板：1 分鐘沒掃到就關鏡頭
         cameraOverlay.style.display = "flex";
-        navigator.mediaDevices.getUserMedia({ video: KIOSK ? { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } : { facingMode: "environment" } }).then(stream => {
+        navigator.mediaDevices.getUserMedia({ video: KIOSK ? { facingMode: "user", width: { ideal: 1920 }, height: { ideal: 1080 } } : { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } } }).then(stream => {
             videoStream = stream;
+            // 支援的話開連續對焦（前鏡頭多半是固定焦距，不支援就略過）
+            try { const t = stream.getVideoTracks()[0], c = t.getCapabilities?.() || {}; if ((c.focusMode || []).includes('continuous')) t.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}); } catch (e) {}
             document.getElementById("videoPreview").srcObject = stream;
             document.getElementById("videoPreview").play();
-            requestAnimationFrame(tick);
+            tick();
         }).catch(() => {
             if (KIOSK) { camTitle.innerText = "⚠️ 打不開鏡頭，請在瀏覽器允許使用相機後重新整理"; return; }
             alert("請開啟相機權限"); stopCamera();
@@ -398,28 +400,43 @@
         cameraOverlay.style.display = "none";
     }
 
-    function tick() {
+    // 掃描：有內建 BarcodeDetector（Android Chrome 等）就用它，又快又準；沒有才用 jsQR
+    let detector = null;
+    try { if ('BarcodeDetector' in window) detector = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { detector = null; }
+    let scanFlip = false;
+    async function detectQr(video) {
+        if (detector) {
+            try { const r = await detector.detect(video); if (r.length) return r[0].rawValue; } catch (e) { detector = null; }
+        }
+        const vw = video.videoWidth, vh = video.videoHeight;
+        const sc = document.getElementById("canvasForScan"), ctx = sc.getContext("2d", { willReadFrequently: true });
+        // 輪流：整個畫面縮小掃（近距離大 QR）／中間 50% 原解析度掃（遠一點的小 QR）
+        scanFlip = !scanFlip;
+        let sx = 0, sy = 0, sw = vw, sh = vh, k = Math.min(1, 960 / Math.max(vw, vh));
+        if (scanFlip) { sw = vw / 2; sh = vh / 2; sx = vw / 4; sy = vh / 4; k = 1; }
+        sc.width = Math.round(sw * k); sc.height = Math.round(sh * k);
+        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, sc.width, sc.height);
+        const q = jsQR(ctx.getImageData(0, 0, sc.width, sc.height).data, sc.width, sc.height, { inversionAttempts: 'dontInvert' });
+        return q ? q.data : null;
+    }
+    async function tick() {
         if (!isScanning) return;
         const video = document.getElementById("videoPreview");
-        if (video.readyState === video.HAVE_ENOUGH_DATA) {
-            const sc = document.getElementById("canvasForScan");
-            sc.height = video.videoHeight; sc.width = video.videoWidth;
-            const scCtx = sc.getContext("2d");
-            scCtx.drawImage(video, 0, 0, sc.width, sc.height);
-            const qr = jsQR(scCtx.getImageData(0, 0, sc.width, sc.height).data, sc.width, sc.height);
- if (qr && KIOSK && qr.data === kioskLast.data && Date.now() - kioskLast.at < 20000) { requestAnimationFrame(tick); return; }
-            if (qr) {
-                if (KIOSK) kioskLast = { data: qr.data, at: Date.now() };
-                stopCamera(); 
-                try {
-                    const url = new URL(qr.data);
-                    const code = url.searchParams.get("code");
-                    startLottery(code || qr.data);
-                } catch(e) { startLottery(qr.data); }
-                return;
-            }
+        let data = null;
+        if (video.readyState >= video.HAVE_CURRENT_DATA && video.videoWidth) data = await detectQr(video);
+        if (!isScanning) return;
+        if (data && KIOSK && data === kioskLast.data && Date.now() - kioskLast.at < 20000) data = null;
+        if (data) {
+            if (KIOSK) kioskLast = { data, at: Date.now() };
+            stopCamera();
+            try {
+                const url = new URL(data);
+                const code = url.searchParams.get("code");
+                startLottery(code || data);
+            } catch (e) { startLottery(data); }
+            return;
         }
-        requestAnimationFrame(tick);
+        setTimeout(tick, 60);
     }
 
     // ================= 平板掃描模式 =================
@@ -428,7 +445,7 @@
         document.body.classList.add('kiosk');
         nextBtn.innerText = "✅ 完成，下一位";
         scanBtn.innerText = "📷 開始掃描刮刮卡";
-        camTitle.innerHTML = '<div id="kioskTip">把刮刮卡的 QR 碼對準這個鏡頭<small>QR 碼朝向螢幕，距離約 15～30 公分</small></div>';
+        camTitle.innerHTML = '<div id="kioskTip">把刮刮卡的 QR 碼對準這個鏡頭<small>QR 碼朝向螢幕、拿穩不動，距離約 20～30 公分（太近反而會模糊）</small></div>';
         const keepAwake = () => { try { navigator.wakeLock?.request('screen').then((l) => { wakeLock = l; }).catch(() => {}); } catch (e) {} };
         keepAwake(); document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
         // 全螢幕：按「開始掃描」時順便進入（瀏覽器規定要手動按才能全螢幕）
