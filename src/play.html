@@ -165,6 +165,9 @@
     body.kiosk #videoPreview { transform: scaleX(-1); width: 70vmin; max-width: 560px; border-width: 6px; border-color: var(--scratch-color, #fbbf24); }
     #kioskTip { color: #fff; font-size: clamp(22px, 4vmin, 40px); font-weight: 900; margin: 0 16px 22px; text-align: center; line-height: 1.4; }
     #kioskTip small { display: block; font-size: .55em; font-weight: 600; color: #cbd5e1; margin-top: 6px; }
+    #kioskFs { display: none; position: fixed; top: 10px; right: 12px; z-index: 10000; border: 1px solid rgba(0,0,0,.12); background: rgba(255,255,255,.85); color: #475569; border-radius: 10px; padding: 6px 12px; font-weight: 700; font-size: 14px; cursor: pointer; }
+    body.kiosk #kioskFs { display: block; }
+    body.kiosk.isfs #kioskFs { opacity: .3; }
     #kioskNote { display: none; color: var(--main-dark); font-size: clamp(22px, 4vmin, 34px); font-weight: 800; margin: 8px 0 14px; }
     #kioskNote b { color: var(--accent-color); }
     #kioskCount { display: none; color: #94a3b8; font-size: 13px; margin-top: 8px; }
@@ -214,6 +217,7 @@
     <div id="historyList"></div>
   </div>
 
+  <button id="kioskFs" type="button">⛶ 全螢幕</button>
   <div id="cameraOverlay">
     <h3 id="camTitle" style="color:white; margin-bottom:20px;">請對準 QR Code</h3>
     <video id="videoPreview" playsinline></video>
@@ -235,7 +239,7 @@
     const ctx = canvas.getContext("2d");
     const prizeDiv = document.getElementById("prize");
     const rewardLink = document.getElementById("rewardLink");
-    const scanBtn = document.getElementById("scanBtn"), kioskNote = document.getElementById("kioskNote"), kioskCount = document.getElementById("kioskCount"), camTitle = document.getElementById("camTitle");
+    const kioskFs = document.getElementById("kioskFs"), scanBtn = document.getElementById("scanBtn"), kioskNote = document.getElementById("kioskNote"), kioskCount = document.getElementById("kioskCount"), camTitle = document.getElementById("camTitle");
     const rewardText = document.getElementById("rewardText");
     const revealBtn = document.getElementById("revealBtn");
     const nextBtn = document.getElementById("nextBtn");
@@ -427,6 +431,13 @@
         camTitle.innerHTML = '<div id="kioskTip">把刮刮卡的 QR 碼對準這個鏡頭<small>QR 碼朝向螢幕，距離約 15～30 公分</small></div>';
         const keepAwake = () => { try { navigator.wakeLock?.request('screen').then((l) => { wakeLock = l; }).catch(() => {}); } catch (e) {} };
         keepAwake(); document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+        // 全螢幕：按「開始掃描」時順便進入（瀏覽器規定要手動按才能全螢幕）
+        const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+        const goFs = () => { if (fsOn()) return; const el = document.documentElement; try { const r = (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el); r?.catch?.(() => {}); } catch (e) {} };
+        const sync = () => { document.body.classList.toggle('isfs', fsOn()); kioskFs.innerText = fsOn() ? '✕' : '⛶ 全螢幕'; };
+        kioskFs.onclick = () => { if (fsOn()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else goFs(); };
+        scanBtn.addEventListener('click', goFs, true);
+        document.addEventListener('fullscreenchange', sync); document.addEventListener('webkitfullscreenchange', sync);
         kioskScan();
     }
     function kioskScan() {
