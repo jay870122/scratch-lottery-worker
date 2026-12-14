@@ -21,7 +21,7 @@
   .bar .n{text-align:right;color:var(--gd)}
   table{width:100%;border-collapse:collapse}td{padding:9px 6px;border-bottom:1px solid #f1f5f9}
   td.c{font-family:ui-monospace,monospace;color:#64748b}td.p{font-weight:700}td.tm{text-align:right;color:#94a3b8}
-  tr.new td{animation:flash 1.6s}@keyframes flash{from{background:#fef3c7}to{background:transparent}}
+  tr.new td{animation:flash 3s}@keyframes flash{from{background:#fef3c7}to{background:transparent}}
   @media (max-width:760px){.grid{grid-template-columns:1fr}.bar{grid-template-columns:100px 1fr 40px}}
 </style>
 </head>
@@ -34,21 +34,32 @@
 </div>
 <script>
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let lastTop = '';
+const seen = new Set(); let first = true, busy = false;
+const md = (ms) => { const d = new Date(ms); return d.toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric' }); };
 async function load() {
+  if (busy) return; busy = true;
   try {
     const d = await (await fetch('/api?action=getDashboard&c=' + encodeURIComponent(new URLSearchParams(location.search).get('c') || ''), { cache: 'no-store' })).json();
     document.getElementById('today').textContent = d.todayCount;
     const entries = Object.entries(d.prizeCounts || {}).sort((a, b) => b[1] - a[1]);
     const max = Math.max(1, ...entries.map((e) => e[1]));
     document.getElementById('bars').innerHTML = entries.length ? entries.map(([k, v]) => `<div class="bar"><span>${esc(k)}</span><span class="t"><i style="width:${(v / max) * 100}%"></i></span><span class="n">${v}</span></div>`).join('') : '<div style="color:#94a3b8">今天還沒有人抽</div>';
-    const top = d.recentLogs[0] ? d.recentLogs[0].code + d.recentLogs[0].time : '';
-    document.getElementById('recent').innerHTML = d.recentLogs.map((r, i) => `<tr class="${i === 0 && lastTop && top !== lastTop ? 'new' : ''}"><td class="c">${esc(r.code)}</td><td class="p">${esc(r.prize)}</td><td class="tm">${esc(r.time)}</td></tr>`).join('') || '<tr><td style="color:#94a3b8">尚無紀錄</td></tr>';
-    lastTop = top;
-    document.getElementById('upd').textContent = '每 10 秒自動更新・最後更新 ' + new Date().toLocaleTimeString('zh-TW', { hour12: false });
+    document.getElementById('recent').innerHTML = d.recentLogs.map((r) => {
+      const key = r.code + '|' + (r.at || r.time), isNew = !first && !seen.has(key);
+      seen.add(key);
+      // 不是今天的加上日期，避免看起來順序亂掉
+      const tm = r.at && r.today === false ? `<small style="color:#cbd5e1">${md(r.at)}</small> ${esc(r.time)}` : esc(r.time);
+      return `<tr class="${isNew ? 'new' : ''}"><td class="c">${esc(r.code)}</td><td class="p">${esc(r.prize)}</td><td class="tm">${tm}</td></tr>`;
+    }).join('') || '<tr><td style="color:#94a3b8">尚無紀錄</td></tr>';
+    first = false;
+    document.getElementById('upd').textContent = '即時更新（每 3 秒）・最後更新 ' + new Date().toLocaleTimeString('zh-TW', { hour12: false });
   } catch { document.getElementById('upd').textContent = '連線失敗，稍後重試…'; }
+  finally { busy = false; }
 }
-load(); setInterval(load, 10000);
+load();
+// 每 3 秒更新；分頁在背景時暫停，切回來馬上更新
+setInterval(() => { if (!document.hidden) load(); }, 3000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 </script>
 </body>
 </html>
