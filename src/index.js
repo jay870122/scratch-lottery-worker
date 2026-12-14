@@ -9,7 +9,7 @@ import CARD_JS from './card.js.txt'; // 卡片圖繪圖程式（後台、集點�
 import QRCARD_HTML from './qrcard.html';
 import JSQR from './vendor/jsqr.min.js.txt'; // jsQR 1.4.0（Apache-2.0，見 vendor/jsqr.LICENSE.txt）
 
-const VERSION = '1.26.0';
+const VERSION = '1.27.0';
 const cleanNote = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null;
 // 獎品有沒有庫存：勾了「連動領獎內容」就看領獎內容池，否則看剩餘數量
 const IN_STOCK = '(CASE WHEN p.link_pool = 1 THEN EXISTS (SELECT 1 FROM rewards r WHERE r.campaign_id = p.campaign_id AND r.prize_name = p.name AND r.sent_at IS NULL) ELSE p.remaining > 0 END)';
@@ -74,10 +74,11 @@ async function lastLogs(db, cid) {
 // ---------- 抽獎（原子操作） ----------
 async function drawSerial(db, code) {
   const played = async () => {
-    const d = await db.prepare(`SELECT d.prize_name, d.reward, d.campaign_id,
+    const d = await db.prepare(`SELECT d.prize_name, d.reward, d.campaign_id, d.revealed_at,
         COALESCE(d.color, (SELECT color FROM prizes WHERE name = d.prize_name AND campaign_id = d.campaign_id ORDER BY id LIMIT 1)) AS color
       FROM draws d WHERE d.serial = ?`).bind(code).first();
-    return d && { result: 'played', cid: d.campaign_id, prizeName: d.prize_name, prizeUrl: d.reward || '', prizeColor: d.color || '' };
+    // 已經抽出但還沒刮開 → 回傳 new，讓客人重新掃描時看到的還是沒刮的刮刮卡
+    return d && { result: d.revealed_at ? 'played' : 'new', cid: d.campaign_id, prizeName: d.prize_name, prizeUrl: d.reward || '', prizeColor: d.color || '' };
   };
   const prev = await played();
   if (prev) return prev;
@@ -148,6 +149,10 @@ async function handleApi(env, url) {
   if (action === 'getNotice' || action === 'getLogs') return withCampaign(cParam || (await defaultCampaignId(db)), { status: 'success' });
 
   const code = String(url.searchParams.get('code') || '').trim();
+  if (action === 'reveal') { // 刮開了：記錄時間，之後再掃就顯示結果
+    if (code) await db.prepare('UPDATE draws SET revealed_at = ? WHERE serial = ? AND revealed_at IS NULL').bind(Date.now(), code).run();
+    return json({ status: 'success' }, 200, CORS);
+  }
   if (!code) return withCampaign(cParam || (await defaultCampaignId(db)), { status: 'error', message: '序號缺失' });
   try {
     const r = await drawSerial(db, code);

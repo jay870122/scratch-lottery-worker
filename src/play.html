@@ -494,7 +494,9 @@
         errorArea.innerHTML = `<div style="color:var(--main-dark);font-weight:bold;background:#fff;border-radius:12px;padding:12px 16px;display:inline-block;box-shadow:0 4px 12px rgba(0,0,0,.06)">⏰ 活動已於 ${escHtml(c.endText)} 結束<br><small style="font-weight:normal;color:#64748b">感謝參加！下方可以查看你的抽獎紀錄</small></div>`;
     }
 
+    let currentCode = "";
     function startLottery(code) {
+        currentCode = code;
         startLoading();
         inputSection.style.display = "none";
         fetch(`${GAS_API_URL}?code=${encodeURIComponent(code)}&c=${encodeURIComponent(CAMPAIGN_ID)}`)
@@ -590,6 +592,8 @@
 
     function revealPrize() {
         if (!DEMO && !KIOSK) saveToHistory(currentPrizeName, prizeUrlData);
+        // 告訴伺服器已經刮開（之後再掃這張就直接顯示結果）
+        if (!DEMO && currentCode) { try { fetch(`${GAS_API_URL}?action=reveal&code=${encodeURIComponent(currentCode)}`, { keepalive: true }).catch(() => {}); } catch (e) {} }
         canvas.style.pointerEvents = "none"; 
         canvas.style.opacity = "0"; 
         hint.style.display = "none";
